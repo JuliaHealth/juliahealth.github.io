@@ -1,0 +1,29 @@
+---
+title: "Project write-up"
+description: "Add a one-sentence summary of the project."
+author: "Kareem Fareed"
+# date: "YYYY-MM-DD"
+# categories: [mri, julia]
+toc: true
+image: false
+---
+
+# What I worked on
+
+<!-- Introduce yourself, the project, and the problem you wanted to solve. -->
+
+# What I built
+
+<!-- Explain the main changes and the decisions behind them. Link to relevant pull requests, documentation, or examples. -->
+
+# What I tested
+
+<!-- Walk through an example, figure, or benchmark. Describe what you tested and what the results show. -->
+
+# What comes next
+
+<!-- Explain what readers can try today and what remains to be done. -->
+
+# Acknowledgements
+
+<!-- Thank the people who helped with the project. -->
