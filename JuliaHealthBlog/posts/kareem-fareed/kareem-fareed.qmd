@@ -21,14 +21,14 @@ Over the past 6 months I've been deeply immersed in the JuliaHealth community, a
 # Some background
 
 [KomaMRI.jl](https://github.com/JuliaHealth/KomaMRI.jl) is an accurate, highly-performant Magnetic Resonance Imaging (MRI) simulator that has many applications for MRI and biophysics research. 
-One potential avenue of research that I'm current pursuing involves using automatic differentation to optimize radiofrequency pulses. Making this research viable required fast gradients, motivating the use of [Enzyme.jl](https://enzyme.mit.edu/julia/stable/) with KomaMRI's GPU kernels.
+One potential avenue of research that I'm currently pursuing involves using automatic differentiation to optimize radiofrequency pulses. Making this research viable required fast loss function gradients, motivating the use of [Enzyme.jl](https://enzyme.mit.edu/julia/stable/) with KomaMRI's GPU kernels.
 
 As powerful as Enzyme is, due to the highly-optimized nature of KomaMRI, the kernels were not immediately compatible. Another tool, [Reactant.jl](https://enzymead.github.io/Reactant.jl/stable/introduction/), can speed up execution by tracing Julia code into MLIR and compiling it with XLA. Reactant comes with its own compatibility requirements.
-To enable this category of applications for KomaMRI, we wanted to enable the use of Enzyme.jl and Reactant.jl with Koma.
+To enable this category of applications for KomaMRI, we wanted to enable the use of Enzyme.jl and Reactant.jl with Koma's MRI simulations.
 
 # What I built
 
-Our main goal was to be able to write a loss function that uses KomaMRI's high-level `simulate` function, differentiate it with Enzyme, compile the loss and gradient with Reactant, and successfully optimize an RF pulse.
+Our main goal was to optimize an RF pulse using the gradient of a loss function that calls KomaMRI's high-level `simulate` function. Reactant traces the loss into MLIR and runs EnzymeMLIR to differentiate it during compilation. XLA then compiles the resulting gradient computation into an executable.
 
 To get there, we had to make the full function stack traceable by Reactant and ensure Enzyme could propagate gradients through the various kernel dispatches and internals.
 
