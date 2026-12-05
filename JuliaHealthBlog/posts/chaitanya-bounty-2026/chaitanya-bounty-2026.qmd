@@ -1,0 +1,160 @@
+---
+title: "Bounty '26: Tests, CI and Documentation for MedImages.jl, MedEye3d.jl, MedPipe3D.jl and MedEval3D.jl"
+description: "Six things I found while writing tests, CI and documentation for four JuliaHealth packages for 3D medical images."
+author: "Chaitanya Goyal"
+date: "2026-12-05"
+toc: true
+image: overview.png
+categories:
+  - bounty
+  - sdg
+  - testing
+  - documentation
+  - imaging
+  - julia
+---
+
+I am Chaitanya Goyal. I have been interested in the Julia ecosystem for a while, and when I came across this bounty in JuliaHealth's 2026 bounty program I wanted to take a crack at it. My mentors, Divyansh Goyal and Dr. Jakub Mitura, gave me that chance, and I am grateful to them.
+
+The bounty adds no feature to any package. It is about tests, CI and documentation for four packages that handle 3D medical images, and about the question a researcher asks before trusting a package with data: how do I know it does what it says? The bounty issue was written as a list of items that can be checked off, and I refer to that list throughout.
+
+# The four packages
+
+The packages work in sequence. MedImages.jl loads a scan and transforms it. MedPipe3D.jl trains a segmentation model on a folder of scans. MedEval3D.jl scores a predicted mask against a reference. MedEye3d.jl shows the scan and the mask on screen.
+
+Here is where each one stood when I started and where it stands now.
+
+![The four packages before and after. Every number in the figure comes from a run on my laptop.](overview.png)
+
+The rest of this post is the story behind those boxes. I have arranged it by what I found, because the findings taught me more than the totals did.
+
+# Six things I found
+
+## 1. A passing job that had skipped the comparisons
+
+MedImages.jl checks its transforms against SimpleITK, the reference library of the field, on a real CT scan. Its CI job passed. It had run 563 tests and skipped seven groups of them, the seven that do the comparing, because the scan is not in the repository. A missing file became a skip, and a skip is not a failure.
+
+The suite now builds its own scan when it starts: a phantom, which is a made-up scan with known content, of 64 x 56 x 24 voxels. Outside its round field of view it holds -3024, the padding value of the real scan. The comparisons run on it in every job, and the default run has 1637 tests. Anyone who has the real 512 x 512 x 75 scan can switch the suite to it by setting `MEDIMAGES_TEST_FULL_RES=true`.
+
+A second trap sat next to the first. Eighteen tests were wrapped so that any error inside them was recorded as "known broken" and the run went on. I removed the wrappers. None of the eighteen had an error to hide when I ran them, and an error in one of them now fails the run.
+
+## 2. A test job that was mostly a compile job
+
+The bounty issue asked for a MedImages.jl test job under 30 minutes. The job on GitHub's Linux machines took 31, so I expected to spend my time making tests faster. I read the log first. Of those 31 minutes, 27 and a half went into compiling 555 packages, the dependencies and everything they pull in, and a little over one went into tests.
+
+MedImages.jl listed 53 packages as dependencies and its source loads 27 of them. The other 26, among them a differential equations stack and two deep learning frameworks, were there for experiment scripts in the same repository, and every user and every CI job compiled them. I took them out of the package. On my laptop, from an empty compile cache, the test command went from 480 seconds to 336. On GitHub's Linux machines the job now takes 12 minutes, with 1637 tests in it where there were 563.
+
+## 3. The 0 versus -3024 question
+
+The bounty issue listed fourteen failing comparisons and asked for a diagnosis, not a workaround: MedImages.jl produced -3024 in voxels where the SimpleITK reference had 0.
+
+Neither library was wrong. When MedImages.jl resamples an image onto a larger grid, it fills the new voxels with the median of the eight corner voxels, which on this CT is the padding value, -3024. The test told SimpleITK to fill with 0. The expectation in the test was wrong, and the test now gives both libraries the same fill value.
+
+The wrong expectation had been hiding a real bug next to it. `resample_to_spacing` accepts a fill value from the caller and ignored it, so no test could have asked MedImages.jl for 0. That is fixed, and the comparison now runs twice, once with each fill value.
+
+## 4. A viewer that only a person could test
+
+MedEye3d.jl opens a window, and a person scrolls through slices and paints masks with the mouse. Its test folder held scripts for a person to run and watch. CI has no person.
+
+The viewer already had the answer inside it. Keyboard and mouse events do not act on the picture directly. They become messages on a channel, and one loop reads the messages and redraws. A test can put the same messages on the channel and then read the pixels of the window back.
+
+![How a display test works. The four grey levels in the answer box are the ones I read from the window during a run.](display-test.png)
+
+For that to work the test has to know what the picture should be. So the suite draws its scan from a formula, and every grey level on screen can be predicted before the window opens.
+
+::: {layout-ncol=2}
+![The synthetic scan after a test painted a mask stroke on it.](medeye3d-synthetic-ct-painted.png)
+
+![A synthetic PET volume drawn in colour over the synthetic CT.](medeye3d-pet-over-ct.png)
+:::
+
+The suite has 666 tests in two tiers. 510 need no window and run anywhere. 156 open the real viewer and scroll, switch contrast presets, paint, change planes, and show two images and PET over CT. Together they take under a minute on my laptop.
+
+Before any of it could run I had to fix loading. MedEye3d.jl changed a field of the image that MedImages.jl gave it, MedImages.jl 2 made that image type immutable, and so every image failed to load. Testing the viewer also produced a list of 21 defects that I did not fix. I gave the list to the maintainers, each entry with a way to reproduce it.
+
+## 5. Numbers that looked right
+
+MedEval3D.jl computes the numbers that go into a paper: Dice, Jaccard, the Rand index, mutual information and others. A test for it needs a second opinion on what the right number is.
+
+I used two. For small cases I worked the answer out by hand: when two boxes of 13 x 13 x 7 voxels share 1001 voxels, their Dice is exactly 2 x 1001 / (1183 + 1183). For the rest I wrote a second implementation in the test folder that uses exact fractions, so rounding cannot hide in it. I added the cases where a metric is easy to get wrong: two empty masks, identical masks, masks that do not touch, a single voxel, volumes that are not cubes.
+
+The suite went from 99 tests to 3810, and they found nine bugs, all fixed now. The one I remember is in the Rand index. It multiplied voxel counts stored as 32-bit integers, and the product wrapped around once a count passed 65535 voxels. Nothing crashed. The function returned a plausible number that was wrong.
+
+## 6. A test suite that never loaded its package
+
+MedPipe3D.jl's test runner included 23 source files one by one and never ran `using MedPipe3D`. The tests passed while the package could not do its job: three functions were called and never defined, and two packages were used without being imported.
+
+The suite now loads the package the way a user does and runs the pipeline on ten synthetic patients of 16 x 16 x 16 voxels: write the scans, build the dataset file, train, predict, export. It has 1594 tests where it had 183, and I fixed eleven bugs on the way. The README has a training run on synthetic patients that I executed: the validation Dice goes from 0.595 after the first epoch to 0.972 after the twentieth, in about a minute and a half on a laptop CPU.
+
+# One scan through four packages
+
+The list also asked for a single test that takes a scan through all four packages and checks, at every hand-off, that the scan is still in the same place. A medical image carries more than its voxels. It carries the size of its grid, the spacing between voxels, the origin and the direction of its axes, and together they say where each voxel is in the patient. A pipeline that loses one of them produces masks that look right and sit in the wrong place.
+
+The test builds five synthetic patients of 32 x 20 x 12 voxels and puts one marker voxel in each. MedImages.jl reorients, resamples and crops the scan. MedPipe3D.jl writes the dataset file, trains a small model for two epochs and predicts a mask. MedEval3D.jl scores the mask. MedEye3d.jl loads the scan and the mask into its display state without opening a window. After every step the test compares the grid with one I wrote out by hand, and the marker has to be at the same position in millimetres.
+
+![The cross-package test. The counts are from one run on my laptop.](pipeline.png)
+
+The test has 559 checks and takes 45 seconds on my laptop. None of them depends on how good the model is.
+
+With axes that line up with the scanner, every hand-off kept the position. The test also found three places where the position is not carried, and I left all three for the maintainers.
+
+- Crop and pad in MedImages.jl compute the new origin from the diagonal of the direction matrix. For a scan whose axes are rotated, the stored origin is wrong.
+- MedEval3D.jl compares two arrays and never looks at their grids. A mask shifted by 1.5 mm gets the same Dice as the unshifted one. That is its documented design: the caller has to put both masks on one grid first.
+- MedEye3d.jl reverses the second axis when it loads an image, and its display state has no field for direction. Two scans with different axis directions are not lined up by its crosshair.
+
+The first and the third are written into the test as the code behaves today. When someone fixes either, the test fails and tells them which check to replace.
+
+The same path is the worked example of a new guide in the MedPipe3D.jl documentation, which walks one dataset through all four packages.
+
+# Documentation that runs
+
+MedPipe3D.jl and MedEval3D.jl each have a documentation site now, in four parts: a tutorial, how-to guides, a reference, and an explanation of how the package works. Every code example on those pages runs when the site is built. An example that stops working stops the build.
+
+![The MedEval3D.jl site. This page gives the formula of every metric as the package computes it.](medeval3d-docs-metrics.png)
+
+The documentation builds of MedImages.jl and MedEye3d.jl were failing at the same step, the installation of the JavaScript packages for the site. The sites are built with VitePress. One of its plugins was requested with a version range, and a new release inside that range needs VitePress 2 while the sites use VitePress 1. Pinning the plugin fixed both.
+
+The smaller items on the list are done too. All four repositories have a contributing guide, a code of conduct and a formatter configuration from the JuliaHealth templates. MedPipe3D.jl and MedEval3D.jl moved to the JuliaHealth organisation, and Julia's package registry still lists their old addresses. The two-line correction is written and not yet submitted. MedImages.jl keeps a traceability matrix, a table that says which test checks which requirement. It had seven rows for MedImages.jl alone and has 49 now, for all four packages.
+
+# What is still open
+
+The counts in this post come from my laptop. The work is merged in MedImages.jl, MedEval3D.jl and MedEye3d.jl and in review for MedPipe3D.jl, and none of it is in a release yet. Here is where it stands on GitHub's machines, and what is open.
+
+- MedEval3D.jl passes on six hosted jobs: Julia 1.10, 1.11 and 1.12, each on Linux and macOS. MedImages.jl passes on three.
+- MedEye3d.jl's 510 tests without a window pass on Linux and macOS. The 156 viewer tests run on Linux under a virtual display. In the first hosted run every frame came back black, because the test read a buffer that the software renderer leaves empty. Reading the other buffer fixed it. The hosted Mac cannot open a window, so the viewer tests are skipped there.
+- The MedPipe3D.jl workflows have not run on GitHub yet.
+- The documentation sites build and deploy in CI. Serving them needs a repository setting that the maintainers have to switch on.
+- The packages also run on NVIDIA GPUs through CUDA. None of that code ran, because the bounty is about the CPU.
+- Some decisions belong to the maintainers. Removing 26 dependencies from MedImages.jl changes how some experiment scripts are run. Several metrics in MedEval3D.jl return NaN for inputs where other tools return 1. With linear interpolation MedImages.jl and SimpleITK disagree in the half voxel around the edge of an image. I have written each of these up for them.
+
+# What I learned
+
+I learned to ask what ran before I ask what passed.
+
+I learned to like reading code that other people wrote years ago. Four packages, four styles, and in each one somebody had already solved the hard part. My job was to find out what they had meant and write it down as a test. Most of my time went into reading, and I do not think it could have been otherwise.
+
+I learned that writing documentation is a kind of testing. An example in a tutorial has to run, and when I ran one it either worked or showed me what the package really does.
+
+And I learned to leave things alone. Many of the problems I found were questions for the people who own the packages, and the right thing to do was to describe them clearly and stop. I found that harder than fixing them.
+
+I enjoyed this work more than I expected. I would like to keep working on the plumbing of research software, the tests and builds and documentation that nobody cites and everybody relies on, in JuliaHealth and beyond it.
+
+# Working on a bounty
+
+The bounty issue was written as a list of things that could be checked, and that shaped how I worked. For every item I could ask whether it was done, and when the answer was "partly" I knew what to report.
+
+I asked about the scope before I applied, because MedEye3d.jl is a large codebase and I worried that testing it would need compute I do not have. The rule in the issue that everything runs on the CPU settled that.
+
+What I would tell the next contributor is to measure before changing anything. The thirty-minute job taught me that.
+
+# What comes next
+
+- Getting the MedPipe3D.jl part merged and through its first hosted run.
+- Working through the list of viewer defects with the maintainers.
+- Registering MedImages.jl 2.x in Julia's package registry. The registry has an old version and MedEye3d.jl now needs 2.x, so until then MedEye3d.jl takes MedImages.jl from its repository.
+
+# Thanks
+
+Thank you to Divyansh Goyal and Dr. Jakub Mitura for the four packages and for their time; to Carlos Castillo Passi and JuliaHealth for running the bounty program; and to Bhavya Goyal, whose Apple Metal work on the same packages merged just before mine started and gave me a working base.
+
+_Note: This blog post was drafted with the assistance of AI tools, which helped to frame and refine it._
