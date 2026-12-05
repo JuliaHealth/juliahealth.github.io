@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.9">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="Chaitanya Goyal">
+<meta name="dcterms.date" content="2026-12-05">
+<meta name="description" content="Six things I found while writing tests, CI and documentation for four JuliaHealth packages for 3D medical images.">
+
+<title>Bounty ’26: Tests, CI and Documentation for MedImages.jl, MedEye3d.jl, MedPipe3D.jl and MedEval3D.jl – JuliaHealth</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+</style>
+
+
+<script src="../../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../../">
+<link href="../../../assets/favicon.ico" rel="icon">
+<script src="../../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../../site_libs/bootstrap/bootstrap-ade0b3b27754780b4bf3d64e3b8c0327.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+
+<link rel="stylesheet" href="../../../styles.css">
+</head>
+
+<body class="nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <div id="quarto-announcement" data-announcement-id="fdcc6ba07ee5c4e92eba5725cbff0470" class="alert alert-primary hidden"><i class="bi bi-megaphone quarto-announcement-icon"></i><div class="quarto-announcement-content">
+<p><a href="https://juliacon.org/2026/"><strong>JuliaCon 2026</strong></a>: Submit your talks for the Health Mini-Symposium <a href="https://pretalx.com/juliacon-2026/talk/NR9PGW/">here</a>!</p>
+</div><i class="bi bi-x-lg quarto-announcement-action"></i></div>
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../../../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../../../assets/images/logo.png" alt="JuliaHub Logo" class="navbar-logo light-content">
+    <img src="../../../assets/images/logo.png" alt="JuliaHub Logo" class="navbar-logo dark-content">
+    </a>
+    <a class="navbar-brand" href="../../../index.html">
+    <span class="navbar-title">JuliaHealth</span>
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../../index.html"> <i class="bi bi-house-door" role="img">
+</i> 
+<span class="menu-text">Home</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../../pages/packages.html"> <i class="bi bi-boxes" role="img">
+</i> 
+<span class="menu-text">Packages</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../../JuliaHealthBlog/index.html"> <i class="bi bi-journal-richtext" role="img">
+</i> 
+<span class="menu-text">Blogs</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-ecosystem" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+      <i class="bi bi-diagram-3" role="img">
+</i> 
+ <span class="menu-text">Ecosystem</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-ecosystem">    
+        <li>
+    <a class="dropdown-item" href="../../../pages/ecosystem_health.html"><i class="bi bi-activity" role="img">
+</i> 
+ <span class="dropdown-text">Ecosystem Health</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link" href="../../../pages/connect_with_us.html"> <i class="bi bi-chat-heart" role="img">
+</i> 
+<span class="menu-text">Connect With Us</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-more" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">More</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-more">    
+        <li>
+    <a class="dropdown-item" href="../../../pages/meeting_notes.html"><i class="bi bi-card-text" role="img">
+</i> 
+ <span class="dropdown-text">Meetings Notes</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../../pages/related_organizations.html"><i class="bi bi-buildings" role="img">
+</i> 
+ <span class="dropdown-text">Related Organizations</span></a>
+  </li>  
+    </ul>
+  </li>
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#the-four-packages" id="toc-the-four-packages" class="nav-link active" data-scroll-target="#the-four-packages">The four packages</a></li>
+  <li><a href="#six-things-i-found" id="toc-six-things-i-found" class="nav-link" data-scroll-target="#six-things-i-found">Six things I found</a>
+  <ul class="collapse">
+  <li><a href="#a-passing-job-that-had-skipped-the-comparisons" id="toc-a-passing-job-that-had-skipped-the-comparisons" class="nav-link" data-scroll-target="#a-passing-job-that-had-skipped-the-comparisons">1. A passing job that had skipped the comparisons</a></li>
+  <li><a href="#a-test-job-that-was-mostly-a-compile-job" id="toc-a-test-job-that-was-mostly-a-compile-job" class="nav-link" data-scroll-target="#a-test-job-that-was-mostly-a-compile-job">2. A test job that was mostly a compile job</a></li>
+  <li><a href="#the-0-versus--3024-question" id="toc-the-0-versus--3024-question" class="nav-link" data-scroll-target="#the-0-versus--3024-question">3. The 0 versus -3024 question</a></li>
+  <li><a href="#a-viewer-that-only-a-person-could-test" id="toc-a-viewer-that-only-a-person-could-test" class="nav-link" data-scroll-target="#a-viewer-that-only-a-person-could-test">4. A viewer that only a person could test</a></li>
+  <li><a href="#numbers-that-looked-right" id="toc-numbers-that-looked-right" class="nav-link" data-scroll-target="#numbers-that-looked-right">5. Numbers that looked right</a></li>
+  <li><a href="#a-test-suite-that-never-loaded-its-package" id="toc-a-test-suite-that-never-loaded-its-package" class="nav-link" data-scroll-target="#a-test-suite-that-never-loaded-its-package">6. A test suite that never loaded its package</a></li>
+  </ul></li>
+  <li><a href="#one-scan-through-four-packages" id="toc-one-scan-through-four-packages" class="nav-link" data-scroll-target="#one-scan-through-four-packages">One scan through four packages</a></li>
+  <li><a href="#documentation-that-runs" id="toc-documentation-that-runs" class="nav-link" data-scroll-target="#documentation-that-runs">Documentation that runs</a></li>
+  <li><a href="#what-is-still-open" id="toc-what-is-still-open" class="nav-link" data-scroll-target="#what-is-still-open">What is still open</a></li>
+  <li><a href="#what-i-learned" id="toc-what-i-learned" class="nav-link" data-scroll-target="#what-i-learned">What I learned</a></li>
+  <li><a href="#working-on-a-bounty" id="toc-working-on-a-bounty" class="nav-link" data-scroll-target="#working-on-a-bounty">Working on a bounty</a></li>
+  <li><a href="#what-comes-next" id="toc-what-comes-next" class="nav-link" data-scroll-target="#what-comes-next">What comes next</a></li>
+  <li><a href="#thanks" id="toc-thanks" class="nav-link" data-scroll-target="#thanks">Thanks</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title">Bounty ’26: Tests, CI and Documentation for MedImages.jl, MedEye3d.jl, MedPipe3D.jl and MedEval3D.jl</h1>
+  <div class="quarto-categories">
+    <div class="quarto-category">bounty</div>
+    <div class="quarto-category">sdg</div>
+    <div class="quarto-category">testing</div>
+    <div class="quarto-category">documentation</div>
+    <div class="quarto-category">imaging</div>
+    <div class="quarto-category">julia</div>
+  </div>
+  </div>
+
+<div>
+  <div class="description">
+    Six things I found while writing tests, CI and documentation for four JuliaHealth packages for 3D medical images.
+  </div>
+</div>
+
+
+<div class="quarto-title-meta">
+
+    <div>
+    <div class="quarto-title-meta-heading">Author</div>
+    <div class="quarto-title-meta-contents">
+             <p>Chaitanya Goyal </p>
+          </div>
+  </div>
+    
+    <div>
+    <div class="quarto-title-meta-heading">Published</div>
+    <div class="quarto-title-meta-contents">
+      <p class="date">December 5, 2026</p>
+    </div>
+  </div>
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<p>I am Chaitanya Goyal. I have been interested in the Julia ecosystem for a while, and when I came across this bounty in JuliaHealth’s 2026 bounty program I wanted to take a crack at it. My mentors, Divyansh Goyal and Dr.&nbsp;Jakub Mitura, gave me that chance, and I am grateful to them.</p>
+<p>The bounty adds no feature to any package. It is about tests, CI and documentation for four packages that handle 3D medical images, and about the question a researcher asks before trusting a package with data: how do I know it does what it says? The bounty issue was written as a list of items that can be checked off, and I refer to that list throughout.</p>
+<section id="the-four-packages" class="level1">
+<h1>The four packages</h1>
+<p>The packages work in sequence. MedImages.jl loads a scan and transforms it. MedPipe3D.jl trains a segmentation model on a folder of scans. MedEval3D.jl scores a predicted mask against a reference. MedEye3d.jl shows the scan and the mask on screen.</p>
+<p>Here is where each one stood when I started and where it stands now.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="overview.png" class="img-fluid figure-img"></p>
+<figcaption>The four packages before and after. Every number in the figure comes from a run on my laptop.</figcaption>
+</figure>
+</div>
+<p>The rest of this post is the story behind those boxes. I have arranged it by what I found, because the findings taught me more than the totals did.</p>
+</section>
+<section id="six-things-i-found" class="level1">
+<h1>Six things I found</h1>
+<section id="a-passing-job-that-had-skipped-the-comparisons" class="level2">
+<h2 class="anchored" data-anchor-id="a-passing-job-that-had-skipped-the-comparisons">1. A passing job that had skipped the comparisons</h2>
+<p>MedImages.jl checks its transforms against SimpleITK, the reference library of the field, on a real CT scan. Its CI job passed. It had run 563 tests and skipped seven groups of them, the seven that do the comparing, because the scan is not in the repository. A missing file became a skip, and a skip is not a failure.</p>
+<p>The suite now builds its own scan when it starts: a phantom, which is a made-up scan with known content, of 64 x 56 x 24 voxels. Outside its round field of view it holds -3024, the padding value of the real scan. The comparisons run on it in every job, and the default run has 1637 tests. Anyone who has the real 512 x 512 x 75 scan can switch the suite to it by setting <code>MEDIMAGES_TEST_FULL_RES=true</code>.</p>
+<p>A second trap sat next to the first. Eighteen tests were wrapped so that any error inside them was recorded as “known broken” and the run went on. I removed the wrappers. None of the eighteen had an error to hide when I ran them, and an error in one of them now fails the run.</p>
+</section>
+<section id="a-test-job-that-was-mostly-a-compile-job" class="level2">
+<h2 class="anchored" data-anchor-id="a-test-job-that-was-mostly-a-compile-job">2. A test job that was mostly a compile job</h2>
+<p>The bounty issue asked for a MedImages.jl test job under 30 minutes. The job on GitHub’s Linux machines took 31, so I expected to spend my time making tests faster. I read the log first. Of those 31 minutes, 27 and a half went into compiling 555 packages, the dependencies and everything they pull in, and a little over one went into tests.</p>
+<p>MedImages.jl listed 53 packages as dependencies and its source loads 27 of them. The other 26, among them a differential equations stack and two deep learning frameworks, were there for experiment scripts in the same repository, and every user and every CI job compiled them. I took them out of the package. On my laptop, from an empty compile cache, the test command went from 480 seconds to 336. On GitHub’s Linux machines the job now takes 12 minutes, with 1637 tests in it where there were 563.</p>
+</section>
+<section id="the-0-versus--3024-question" class="level2">
+<h2 class="anchored" data-anchor-id="the-0-versus--3024-question">3. The 0 versus -3024 question</h2>
+<p>The bounty issue listed fourteen failing comparisons and asked for a diagnosis, not a workaround: MedImages.jl produced -3024 in voxels where the SimpleITK reference had 0.</p>
+<p>Neither library was wrong. When MedImages.jl resamples an image onto a larger grid, it fills the new voxels with the median of the eight corner voxels, which on this CT is the padding value, -3024. The test told SimpleITK to fill with 0. The expectation in the test was wrong, and the test now gives both libraries the same fill value.</p>
+<p>The wrong expectation had been hiding a real bug next to it. <code>resample_to_spacing</code> accepts a fill value from the caller and ignored it, so no test could have asked MedImages.jl for 0. That is fixed, and the comparison now runs twice, once with each fill value.</p>
+</section>
+<section id="a-viewer-that-only-a-person-could-test" class="level2">
+<h2 class="anchored" data-anchor-id="a-viewer-that-only-a-person-could-test">4. A viewer that only a person could test</h2>
+<p>MedEye3d.jl opens a window, and a person scrolls through slices and paints masks with the mouse. Its test folder held scripts for a person to run and watch. CI has no person.</p>
+<p>The viewer already had the answer inside it. Keyboard and mouse events do not act on the picture directly. They become messages on a channel, and one loop reads the messages and redraws. A test can put the same messages on the channel and then read the pixels of the window back.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="display-test.png" class="img-fluid figure-img"></p>
+<figcaption>How a display test works. The four grey levels in the answer box are the ones I read from the window during a run.</figcaption>
+</figure>
+</div>
+<p>For that to work the test has to know what the picture should be. So the suite draws its scan from a formula, and every grey level on screen can be predicted before the window opens.</p>
+<div class="quarto-layout-panel" data-layout-ncol="2">
+<div class="quarto-layout-row">
+<div class="quarto-layout-cell" style="flex-basis: 50.0%;justify-content: flex-start;">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medeye3d-synthetic-ct-painted.png" class="img-fluid figure-img"></p>
+<figcaption>The synthetic scan after a test painted a mask stroke on it.</figcaption>
+</figure>
+</div>
+</div>
+<div class="quarto-layout-cell" style="flex-basis: 50.0%;justify-content: flex-start;">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medeye3d-pet-over-ct.png" class="img-fluid figure-img"></p>
+<figcaption>A synthetic PET volume drawn in colour over the synthetic CT.</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</div>
+<p>The suite has 666 tests in two tiers. 510 need no window and run anywhere. 156 open the real viewer and scroll, switch contrast presets, paint, change planes, and show two images and PET over CT. Together they take under a minute on my laptop.</p>
+<p>Before any of it could run I had to fix loading. MedEye3d.jl changed a field of the image that MedImages.jl gave it, MedImages.jl 2 made that image type immutable, and so every image failed to load. Testing the viewer also produced a list of 21 defects that I did not fix. I gave the list to the maintainers, each entry with a way to reproduce it.</p>
+</section>
+<section id="numbers-that-looked-right" class="level2">
+<h2 class="anchored" data-anchor-id="numbers-that-looked-right">5. Numbers that looked right</h2>
+<p>MedEval3D.jl computes the numbers that go into a paper: Dice, Jaccard, the Rand index, mutual information and others. A test for it needs a second opinion on what the right number is.</p>
+<p>I used two. For small cases I worked the answer out by hand: when two boxes of 13 x 13 x 7 voxels share 1001 voxels, their Dice is exactly 2 x 1001 / (1183 + 1183). For the rest I wrote a second implementation in the test folder that uses exact fractions, so rounding cannot hide in it. I added the cases where a metric is easy to get wrong: two empty masks, identical masks, masks that do not touch, a single voxel, volumes that are not cubes.</p>
+<p>The suite went from 99 tests to 3810, and they found nine bugs, all fixed now. The one I remember is in the Rand index. It multiplied voxel counts stored as 32-bit integers, and the product wrapped around once a count passed 65535 voxels. Nothing crashed. The function returned a plausible number that was wrong.</p>
+</section>
+<section id="a-test-suite-that-never-loaded-its-package" class="level2">
+<h2 class="anchored" data-anchor-id="a-test-suite-that-never-loaded-its-package">6. A test suite that never loaded its package</h2>
+<p>MedPipe3D.jl’s test runner included 23 source files one by one and never ran <code>using MedPipe3D</code>. The tests passed while the package could not do its job: three functions were called and never defined, and two packages were used without being imported.</p>
+<p>The suite now loads the package the way a user does and runs the pipeline on ten synthetic patients of 16 x 16 x 16 voxels: write the scans, build the dataset file, train, predict, export. It has 1594 tests where it had 183, and I fixed eleven bugs on the way. The README has a training run on synthetic patients that I executed: the validation Dice goes from 0.595 after the first epoch to 0.972 after the twentieth, in about a minute and a half on a laptop CPU.</p>
+</section>
+</section>
+<section id="one-scan-through-four-packages" class="level1">
+<h1>One scan through four packages</h1>
+<p>The list also asked for a single test that takes a scan through all four packages and checks, at every hand-off, that the scan is still in the same place. A medical image carries more than its voxels. It carries the size of its grid, the spacing between voxels, the origin and the direction of its axes, and together they say where each voxel is in the patient. A pipeline that loses one of them produces masks that look right and sit in the wrong place.</p>
+<p>The test builds five synthetic patients of 32 x 20 x 12 voxels and puts one marker voxel in each. MedImages.jl reorients, resamples and crops the scan. MedPipe3D.jl writes the dataset file, trains a small model for two epochs and predicts a mask. MedEval3D.jl scores the mask. MedEye3d.jl loads the scan and the mask into its display state without opening a window. After every step the test compares the grid with one I wrote out by hand, and the marker has to be at the same position in millimetres.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="pipeline.png" class="img-fluid figure-img"></p>
+<figcaption>The cross-package test. The counts are from one run on my laptop.</figcaption>
+</figure>
+</div>
+<p>The test has 559 checks and takes 45 seconds on my laptop. None of them depends on how good the model is.</p>
+<p>With axes that line up with the scanner, every hand-off kept the position. The test also found three places where the position is not carried, and I left all three for the maintainers.</p>
+<ul>
+<li>Crop and pad in MedImages.jl compute the new origin from the diagonal of the direction matrix. For a scan whose axes are rotated, the stored origin is wrong.</li>
+<li>MedEval3D.jl compares two arrays and never looks at their grids. A mask shifted by 1.5 mm gets the same Dice as the unshifted one. That is its documented design: the caller has to put both masks on one grid first.</li>
+<li>MedEye3d.jl reverses the second axis when it loads an image, and its display state has no field for direction. Two scans with different axis directions are not lined up by its crosshair.</li>
+</ul>
+<p>The first and the third are written into the test as the code behaves today. When someone fixes either, the test fails and tells them which check to replace.</p>
+<p>The same path is the worked example of a new guide in the MedPipe3D.jl documentation, which walks one dataset through all four packages.</p>
+</section>
+<section id="documentation-that-runs" class="level1">
+<h1>Documentation that runs</h1>
+<p>MedPipe3D.jl and MedEval3D.jl each have a documentation site now, in four parts: a tutorial, how-to guides, a reference, and an explanation of how the package works. Every code example on those pages runs when the site is built. An example that stops working stops the build.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medeval3d-docs-metrics.png" class="img-fluid figure-img"></p>
+<figcaption>The MedEval3D.jl site. This page gives the formula of every metric as the package computes it.</figcaption>
+</figure>
+</div>
+<p>The documentation builds of MedImages.jl and MedEye3d.jl were failing at the same step, the installation of the JavaScript packages for the site. The sites are built with VitePress. One of its plugins was requested with a version range, and a new release inside that range needs VitePress 2 while the sites use VitePress 1. Pinning the plugin fixed both.</p>
+<p>The smaller items on the list are done too. All four repositories have a contributing guide, a code of conduct and a formatter configuration from the JuliaHealth templates. MedPipe3D.jl and MedEval3D.jl moved to the JuliaHealth organisation, and Julia’s package registry still lists their old addresses. The two-line correction is written and not yet submitted. MedImages.jl keeps a traceability matrix, a table that says which test checks which requirement. It had seven rows for MedImages.jl alone and has 49 now, for all four packages.</p>
+</section>
+<section id="what-is-still-open" class="level1">
+<h1>What is still open</h1>
+<p>The counts in this post come from my laptop. The work is merged in MedImages.jl, MedEval3D.jl and MedEye3d.jl and in review for MedPipe3D.jl, and none of it is in a release yet. Here is where it stands on GitHub’s machines, and what is open.</p>
+<ul>
+<li>MedEval3D.jl passes on six hosted jobs: Julia 1.10, 1.11 and 1.12, each on Linux and macOS. MedImages.jl passes on three.</li>
+<li>MedEye3d.jl’s 510 tests without a window pass on Linux and macOS. The 156 viewer tests run on Linux under a virtual display. In the first hosted run every frame came back black, because the test read a buffer that the software renderer leaves empty. Reading the other buffer fixed it. The hosted Mac cannot open a window, so the viewer tests are skipped there.</li>
+<li>The MedPipe3D.jl workflows have not run on GitHub yet.</li>
+<li>The documentation sites build and deploy in CI. Serving them needs a repository setting that the maintainers have to switch on.</li>
+<li>The packages also run on NVIDIA GPUs through CUDA. None of that code ran, because the bounty is about the CPU.</li>
+<li>Some decisions belong to the maintainers. Removing 26 dependencies from MedImages.jl changes how some experiment scripts are run. Several metrics in MedEval3D.jl return NaN for inputs where other tools return 1. With linear interpolation MedImages.jl and SimpleITK disagree in the half voxel around the edge of an image. I have written each of these up for them.</li>
+</ul>
+</section>
+<section id="what-i-learned" class="level1">
+<h1>What I learned</h1>
+<p>I learned to ask what ran before I ask what passed.</p>
+<p>I learned to like reading code that other people wrote years ago. Four packages, four styles, and in each one somebody had already solved the hard part. My job was to find out what they had meant and write it down as a test. Most of my time went into reading, and I do not think it could have been otherwise.</p>
+<p>I learned that writing documentation is a kind of testing. An example in a tutorial has to run, and when I ran one it either worked or showed me what the package really does.</p>
+<p>And I learned to leave things alone. Many of the problems I found were questions for the people who own the packages, and the right thing to do was to describe them clearly and stop. I found that harder than fixing them.</p>
+<p>I enjoyed this work more than I expected. I would like to keep working on the plumbing of research software, the tests and builds and documentation that nobody cites and everybody relies on, in JuliaHealth and beyond it.</p>
+</section>
+<section id="working-on-a-bounty" class="level1">
+<h1>Working on a bounty</h1>
+<p>The bounty issue was written as a list of things that could be checked, and that shaped how I worked. For every item I could ask whether it was done, and when the answer was “partly” I knew what to report.</p>
+<p>I asked about the scope before I applied, because MedEye3d.jl is a large codebase and I worried that testing it would need compute I do not have. The rule in the issue that everything runs on the CPU settled that.</p>
+<p>What I would tell the next contributor is to measure before changing anything. The thirty-minute job taught me that.</p>
+</section>
+<section id="what-comes-next" class="level1">
+<h1>What comes next</h1>
+<ul>
+<li>Getting the MedPipe3D.jl part merged and through its first hosted run.</li>
+<li>Working through the list of viewer defects with the maintainers.</li>
+<li>Registering MedImages.jl 2.x in Julia’s package registry. The registry has an old version and MedEye3d.jl now needs 2.x, so until then MedEye3d.jl takes MedImages.jl from its repository.</li>
+</ul>
+</section>
+<section id="thanks" class="level1">
+<h1>Thanks</h1>
+<p>Thank you to Divyansh Goyal and Dr.&nbsp;Jakub Mitura for the four packages and for their time; to Carlos Castillo Passi and JuliaHealth for running the bounty program; and to Bhavya Goyal, whose Apple Metal work on the same packages merged just before mine started and gave me a working base.</p>
+<p><em>Note: This blog post was drafted with the assistance of AI tools, which helped to frame and refine it.</em></p>
+
+
+</section>
+
+<div id="quarto-appendix" class="default"><section class="quarto-appendix-contents" id="quarto-citation"><h2 class="anchored quarto-appendix-heading">Citation</h2><div><div class="quarto-appendix-secondary-label">BibTeX citation:</div><div class="code-copy-outer-scaffold"><pre class="sourceCode quarto-appendix-bibtex code-with-copy"><code class="sourceCode bibtex">@online{goyal2026,
+  author = {Goyal, Chaitanya},
+  title = {Bounty ’26: {Tests,} {CI} and {Documentation} for
+    {MedImages.jl,} {MedEye3d.jl,} {MedPipe3D.jl} and {MedEval3D.jl}},
+  date = {2026-12-05},
+  langid = {en}
+}
+</code></pre><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div><div class="quarto-appendix-secondary-label">For attribution, please cite this work as:</div><div id="ref-goyal2026" class="csl-entry quarto-appendix-citeas" role="listitem">
+Goyal, Chaitanya. 2026. <span>“Bounty ’26: Tests, CI and Documentation
+for MedImages.jl, MedEye3d.jl, MedPipe3D.jl and MedEval3D.jl.”</span>
+December 5.
+</div></div></section></div></main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<script src="https://utteranc.es/client.js" repo="JuliaHealth/JuliaHealthBlog" issue-term="title" theme="github-dark" crossorigin="anonymous" async="">
+</script>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+      <i class="bi bi-c-circle" role="img">
+</i> 
+ Copyright 2024-25, JuliaHealth.
+  </li>  
+</ul>
+    </div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    </div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/JuliaHealth/JuliaHealthBlog">
+<p>Report Issue</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>
