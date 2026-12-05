@@ -1,0 +1,206 @@
+---
+title: "JuliaHealth Bounty 2026: Apple Metal GPU Support for the Med*3D Packages"
+description: "How MedImages.jl, MedEye3d.jl, MedPipe3D.jl and MedEval3D.jl came to run on the GPU of a MacBook through Metal.jl, with CT, PET and PET/CT screenshots from the viewer, what I learned on the way, and what still does not work."
+author: "Bhavya Goyal"
+date: "2026-12-05"
+toc: true
+image: medeye3d-petct-coronal.png
+categories:
+  - bounty
+  - numfocus
+  - sdg
+  - gpu
+  - metal
+  - imaging
+  - julia
+---
+
+# Hello Everyone! 👋
+
+I am Bhavya. Some of you met me this summer through my GSoC project, [MedCapsNet.jl](../bhavya-gsoc-2026/medcapsnet-gsoc-2026.qmd). Near the end of that project I tried to train on my MacBook's GPU through Metal.jl, ran into a memory leak, and went back to the CPU. For the JuliaHealth 2026 Bounty Program I returned to Apple GPUs on purpose, with the bounty "[Apple Metal GPU support for the Med\*3D packages](https://github.com/JuliaHealth/JuliaHealth2026BountyProgram/issues/4)". A NumFOCUS Small Development Grant funds the program, and my mentors were Divyansh Goyal and Dr. Jakub Mitura.
+
+The idea is that someone with a MacBook should be able to load a CT scan, transform it on the GPU, look at it, and score a segmentation against a reference, without owning an NVIDIA machine. (A segmentation is a mask that marks which voxels belong to an organ or a tumour.) Metal is Apple's GPU interface, and [Metal.jl](https://github.com/JuliaGPU/Metal.jl) compiles Julia functions for it the way CUDA.jl does for NVIDIA cards.
+
+In this post I want to show what each package can now do on a Mac, with a lot of pictures, and then tell you what I learned and what the bounty was like from the inside. One caveat first: the pull requests are in review as I write, so what you see here is not in a release yet. They are MedImages.jl [#74](https://github.com/JuliaHealth/MedImages.jl/pull/74), [#75](https://github.com/JuliaHealth/MedImages.jl/pull/75), [#76](https://github.com/JuliaHealth/MedImages.jl/pull/76), [#77](https://github.com/JuliaHealth/MedImages.jl/pull/77) and [#78](https://github.com/JuliaHealth/MedImages.jl/pull/78), MedPipe3D.jl [#42](https://github.com/JuliaHealth/MedPipe3D.jl/pull/42) and [#43](https://github.com/JuliaHealth/MedPipe3D.jl/pull/43), MedEye3d.jl [#35](https://github.com/JuliaHealth/MedEye3d.jl/pull/35) and MedEval3D.jl [#25](https://github.com/JuliaHealth/MedEval3D.jl/pull/25).
+
+# The packages
+
+| Package | What it does |
+|---|---|
+| [MedImages.jl](https://github.com/JuliaHealth/MedImages.jl) | Loads NIfTI, DICOM and HDF5 images with their spatial metadata, and rotates, scales, crops, pads and resamples them. |
+| [MedEye3d.jl](https://github.com/JuliaHealth/MedEye3d.jl) | An OpenGL viewer for 3D medical images and their segmentation masks. |
+| [MedPipe3D.jl](https://github.com/JuliaHealth/MedPipe3D.jl) | The pipeline that ties the others together for training and validating segmentation models. |
+| [MedEval3D.jl](https://github.com/JuliaHealth/MedEval3D.jl) | Segmentation metrics such as Dice and Jaccard, computed on the GPU. |
+
+When I started, none of the four worked on my Mac. MedImages.jl and MedEval3D.jl loaded CUDA.jl whether you had an NVIDIA card or not, and MedEval3D.jl then stopped with `CUDA driver not found`. MedPipe3D.jl could not install its own dependencies. MedEye3d.jl failed with a shader error before it drew a single pixel.
+
+# MedImages.jl: one code path for every GPU
+
+MedImages.jl does its voxel work in kernels, small functions that the GPU runs once per output voxel. They were already written with [KernelAbstractions.jl](https://github.com/JuliaGPU/KernelAbstractions.jl), so the same kernel can run on a CPU or on any vendor's GPU. The code around the kernels was what tied the package to NVIDIA: every place that moved data to the GPU said `CuArray(x)`.
+
+I replaced each of those with `Adapt.adapt(backend, x)`, which gives a `CuArray` on CUDA, an `MtlArray` on Metal and a plain `Array` on the CPU. Then I moved CUDA.jl out of the required dependencies. CUDA.jl and Metal.jl are now optional: MedImages.jl installs and loads without either, and a small package extension switches on when you load the one that matches your machine.
+
+```julia
+using MedImages, KernelAbstractions
+using Metal                                  # on NVIDIA: using CUDA
+
+ct = load_image("volume-0.nii.gz", "CT")
+gpu_ct = to_backend(MetalBackend(), ct)      # on NVIDIA: CUDABackend()
+
+rotated = rotate_mi(gpu_ct, 3, 30.0, Linear_en)                        # 30 degrees about axis 3
+resampled = resample_to_spacing(gpu_ct, (1.5, 1.5, 1.5), Linear_en)    # new spacing in mm
+```
+
+`Linear_en` asks for linear interpolation. `to_backend` is new. It moves the voxels to the device and records the device in the image. The origin, spacing and direction of the image stay on the CPU in double precision, so the geometry of a transformed image comes out the same on every device.
+
+Metal brought one rule that CUDA does not have: no 64-bit floats. Julia reads `1e-8` and a voxel spacing like `(0.7, 0.7, 5.0)` as `Float64`, and Metal refuses to compile any kernel that receives one. Most of the remaining work in MedImages.jl was finding those values and converting them before they reach a kernel.
+
+Here is the result, computed on the GPU of an Apple M5 Pro from the abdominal CT in the MedImages.jl test data:
+
+![Each panel is one MedImages.jl call on an `MtlArray`, drawn one voxel per pixel. The first five are axial slices, horizontal cuts through the body. The last two are coronal cuts, the view from the front, and they show what resampling is for. The scan is stored in 5 mm slices, so a coronal cut through the raw array looks squashed. After `resample_to_spacing` to 1.5 mm in every direction the anatomy has its real proportions.](medimages-transforms.png){fig-alt="Seven grayscale CT panels: the original axial slice, the slice rotated by 30 degrees, an affine transform that shears and stretches it, a central crop, the slice scaled to 307 by 307 voxels, a flat 512 by 75 coronal cut through the stored array, and the same coronal cut after resampling to 240 by 250 voxels showing liver, kidneys and pelvis in natural proportion."}
+
+On that CT the GPU returned the same voxels as the CPU for every transform with nearest-neighbour interpolation. With linear interpolation the largest difference anywhere was 0.034 Hounsfield units, in a scan whose values span 4434.
+
+And the speed, against 10 CPU threads of the same machine:
+
+![Speedup of each MedImages.jl transform on the GPU over 10 CPU threads. Each time is the best of 3 calls after a warm-up call, with the image already on its device.](metal-speedup.png){fig-alt="Horizontal bar chart of twelve transforms. resample_to_spacing with linear interpolation is 5.9 times faster on Metal, rotate_mi and resample_to_spacing with nearest-neighbour about 3.5 times, affine_transform_mi 2.2 to 2.5 times, pad_mi and resample_to_image about the same speed, and scale_mi is slower on Metal at 0.35 and 0.42 times the CPU speed."}
+
+Resampling to a new spacing is 5.9 times faster on the GPU, and rotation and the affine transform 2 to 3.5 times. Padding is a tie. `scale_mi` is slower on the GPU, because it builds its 8.3 million sampling points on the CPU and uploads them on every call. That is the first thing I want to speed up.
+
+# MedEye3d.jl: the viewer opens on macOS
+
+MedEye3d.jl draws with OpenGL, not with Metal, so its problem on a Mac was a different one. This was the part I most wanted to see working, and it started with this:
+
+```
+ERROR: LoadError: Shader creation error: ERROR: 0:4: 'layout' : syntax error: syntax error
+```
+
+A window that does not ask for an OpenGL version gets macOS's legacy OpenGL 2.1, and MedEye3d's shaders are written for a newer shading language. macOS hands out a modern OpenGL only when the window asks for the "core profile", and 4.1 is the newest version it offers. Asking for it surfaced the next problems one at a time. The core profile has no `texture2D` function. It rejects the old lighting switches. And on a Retina display a 1000×800 window has a 2000×1600 framebuffer, so the image filled a quarter of the window until the viewport followed the framebuffer size.
+
+After that, the first CT came up:
+
+![An axial slice of the MedImages.jl test CT in MedEye3d.jl on macOS, with an OpenGL 4.1 core context. The panel on the right shows the slice number.](medeye3d-macos-ct.png){fig-alt="MedEye3d window showing a grayscale axial CT slice through the abdomen with both kidneys and a vertebra visible, and a text panel on the right."}
+
+Radiologists look at CT through a "window", the range of densities that gets spread over the grays, and the viewer has presets for it. F2 selects the soft-tissue window and F3 the lung window:
+
+::: {layout-ncol=2}
+![Soft-tissue window (F2).](medeye3d-ct-soft-tissue.png){fig-alt="The same axial CT slice with a narrow soft-tissue window: organs show in distinct grays and bone is white."}
+
+![Lung window (F3).](medeye3d-ct-lung.png){fig-alt="The same axial CT slice with the lung window: the body is nearly uniform white and air-filled bowel stands out."}
+:::
+
+It is also an annotation tool. Dragging with the left mouse button paints on a mask, and the keyboard switches the viewing plane:
+
+::: {layout-ncol=2}
+![A stroke painted on the mask layer, in green.](medeye3d-ct-annotation.png){fig-alt="Axial CT slice with a short green diagonal stroke painted across a vertebra."}
+
+![The same volume cut in the coronal plane.](medeye3d-ct-coronal.png){fig-alt="Coronal CT view showing the liver, both kidneys, the spine and the pelvis."}
+:::
+
+Two volumes can sit side by side, with a crosshair that follows the cursor in both:
+
+![Multi-image mode: two CT volumes next to each other.](medeye3d-two-ct.png){fig-alt="Two copies of an axial CT slice through the upper thighs side by side, each with a small white crosshair at the same position."}
+
+Every mode is one call:
+
+```julia
+using MedEye3d
+ct  = ("ct.nii.gz", "CT")
+pet = ("pet.nii.gz", "PET")
+
+MedEye3d.SegmentationDisplay.displayImage(ct)               # one image
+MedEye3d.SegmentationDisplay.displayImage([[ct], [ct]])     # two images side by side
+MedEye3d.SegmentationDisplay.displayImage(pet)              # PET alone
+MedEye3d.SegmentationDisplay.displayImage([ct, pet])        # PET drawn over CT
+```
+
+## PET
+
+A PET scan shows where a radioactive tracer collects in the body, so it maps activity where CT maps density. MedEye3d.jl draws it in yellow and red. These screenshots use the sample whole-body PET/CT study that MedEye3d.jl's own example scripts point to:
+
+::: {layout-ncol=2}
+![PET alone, axial slice.](medeye3d-pet-axial.png){fig-alt="Axial PET slice drawn in black, yellow and red: the outline of the body in yellow with red areas of high uptake in the centre."}
+
+![PET alone, coronal slice.](medeye3d-pet-coronal.png){fig-alt="Coronal whole-body PET slice from the shoulders to the thighs in yellow and red, with the spine, both kidneys and the pelvis in red."}
+:::
+
+![Multi-image mode with two PET volumes.](medeye3d-two-pet.png){fig-alt="Two copies of an axial PET slice side by side in yellow and red."}
+
+## PET over CT
+
+The picture I had been waiting for is the fusion view, with the PET drawn in colour over the gray CT. The two volumes have different sizes and voxel spacings, and the viewer resamples the PET onto the CT grid before it draws. In this mode the PET uses a blue-to-red scale:
+
+![PET/CT overlay, axial slice through the pelvis. Blue marks low tracer uptake and red the highest.](medeye3d-petct-axial.png){fig-alt="Axial CT slice through the pelvis in gray with the scanner table below, overlaid with PET uptake in blue and green and one small red spot of high uptake."}
+
+![PET/CT overlay, coronal slice. The brain, at the top edge, takes up the most tracer.](medeye3d-petct-coronal.png){fig-alt="Coronal whole-body CT in gray from the base of the skull to the thighs, overlaid with PET uptake: the brain is red, the liver blue-green, and thin red lines run down the abdomen."}
+
+One practical note for Mac users: start Julia with `-t 4,1`, which gives it one interactive thread. With `-t 4,2`, GLFW.jl, the window library, stops with a threading error.
+
+# MedPipe3D.jl: the pipeline
+
+MedPipe3D.jl needed repairs before I could port anything. Its `master` branch asks for a pair of package versions that cannot be installed together. With that fixed, loading it crashed Julia: two of its dependencies call into Python, each through a different bridge, and the second bridge crashed when the first had already started Python. A first, small pull request makes it install, load and run again.
+
+The second one replaces each `CuArray(x)` with a device chosen at run time through MLDataDevices.jl, the package Lux.jl uses to move data, and makes CUDA.jl optional here too. The pipeline's own kernels now run on Metal. Blur and elastic deformation are augmentations, which make a training set more varied. Dilation, erosion and the largest connected component clean up a predicted mask:
+
+![MedPipe3D.jl on the Apple GPU, on a 256×256×48 block of the test CT. From the left: the input, a Gaussian blur, an elastic deformation, and a post-processing step that keeps the largest connected piece of a thresholded mask and drops the fragments.](medpipe3d-kernels.png){fig-alt="Four panels of the same axial CT block: the original, a blurred copy, a copy with wavy elastic distortion, and the original with bone marked in blue as the largest connected component and a few small separate pieces marked in red."}
+
+| Kernel | 10 CPU threads (ms) | Metal (ms) |
+|---|---|---|
+| Largest connected component, 96³ mask | 83.9 | 40.9 |
+| Gaussian blur, 128³ | 44.1 | 15.0 |
+| Erosion, 128³ | 12.3 | 4.3 |
+| Dilation, 128³ | 7.6 | 7.3 |
+| Elastic deformation, linear, 128³ | 3.1 | 7.8 |
+
+A Lux.jl network with two 3D convolutions also runs inference on Metal and gives the CPU's answer to within 0.0001.
+
+# MedEval3D.jl: metrics without an NVIDIA driver
+
+MedEval3D.jl was the bounty's optional stretch goal. Its ten metrics and four loss functions now run on whichever device holds their input, and CUDA.jl is optional there as well. Most of the metrics come from three numbers: how many voxels are true positives, false positives and false negatives. A new kernel counts them in chunks of 1024 voxels, one chunk per GPU thread.
+
+On a 512×512×317 volume all ten metrics came out bit for bit equal on the CPU and on Metal. That is possible on a device without `Float64` because the GPU only counts, and the division happens afterwards on the CPU. Computing all ten took 93.4 ms on one CPU thread, 20.5 ms on eight, and 14.5 ms on Metal.
+
+# What does not work yet
+
+**Gradients through the interpolating transforms.** MedImages.jl is differentiable: you can take the gradient of a loss through a rotation or a resampling, which image registration needs. It gets those gradients from Enzyme.jl. On Metal that fails for `rotate_mi`, `scale_mi`, `affine_transform_mi` and `resample_to_spacing`. The bounty asked me to investigate and document this. I found two causes. Enzyme rejects the integer conversions in the kernels, and when I rewrote those, Metal's own shader compiler crashed on the code Enzyme produced. Gradients of `translate_mi`, `crop_mi`, `pad_mi` and `change_orientation` do work on Metal.
+
+**Training on Metal.** This is where my summer project stopped, and it is still out of reach, for a different reason. One training step of a 3D convolutional network fails inside NNlib.jl's convolution gradient. On a Mac the GPU can run the MedPipe3D.jl kernels and inference, and training needs the CPU.
+
+**NVIDIA.** I do not own an NVIDIA GPU. I changed code that CUDA users run, and somebody with the right hardware has to run it before these pull requests merge.
+
+# What I learned
+
+Julia is a subtle language, and I loved exploring every bit of it. One function can run on a CPU, on an NVIDIA card or on an Apple GPU, and the type of the array you hand it decides which. Watching that work across four packages taught me more about the language than any tutorial had. It also taught me how much the small things matter: a number written without a thought for its precision can stop a whole GPU program from compiling.
+
+I came in expecting to rewrite GPU code, and mostly did not have to. The parts that run on the GPU were already portable. The work was in the ordinary code around them, the kind nobody thinks of as GPU code at all.
+
+GPU programming taught me to measure before I believe. Some operations ran almost six times faster on the GPU, one ran slower, and one was a tie. A GPU pays for every trip between its memory and the computer's, and I only found where those trips were hiding by timing each operation on its own.
+
+I learned to try things on a real scan early. Two bugs showed up only on a real CT, and neither would have appeared on made-up data. And I picked up some graphics programming along the way, which I had not planned on.
+
+Most of all, this project made me want to go further. I am very excited to keep working on GPU programming and inference engineering, to build more accelerated software, and to design large computing software that runs across GPU backends: CUDA, Apple Metal, and even Vulkan.
+
+# Contributing through the bounty program
+
+The bounty felt very different from GSoC. In the summer I had months and one repository that was mine. Here I had one issue, four repositories that other people wrote, and a list in the issue that said what had to be true at the end. I came to rely on that list. When I was unsure whether something was in scope, I read it again, and it usually answered me.
+
+Most of my early time went into reading. Before I could change anything I had to get each package to load, and that meant learning how four codebases were put together and where each one assumed an NVIDIA card. For two of the four, the first pull request has nothing to do with Metal, because that fix had to exist before the Metal work could be checked.
+
+I also learned to keep changes small. MedImages.jl goes up as five pull requests, where one would have been easier for me and much harder for Divyansh and Jakub to review. The first only declares missing dependencies. The second is a refactor that changes no behaviour. By the time Metal appears, the diff that adds it is short.
+
+And I learned to write down what I could not check. I have one Mac and no NVIDIA GPU, so every pull request has a section that says which machines the change ran on and which it did not. I now think it is the most useful paragraph for the person who reviews the work.
+
+If you are thinking about taking a JuliaHealth bounty, my advice is to pick one whose problem you have already met yourself. I knew what it was like for a Mac to be shut out of these packages, and that kept me going through the stretch when nothing would load.
+
+# What's next
+
+- Getting the CUDA path run on an NVIDIA GPU.
+- Building the `scale_mi` sampling points on the device.
+- Rewriting the integer conversions in the kernels so that Enzyme has a chance on Metal, and reporting the shader compiler crash upstream.
+- Following the NNlib.jl work that training on Metal depends on.
+
+# Acknowledgments
+
+Thank you to my mentors, Divyansh Goyal and Dr. Jakub Mitura, for the bounty and for the Med\*3D packages themselves; to Carlos Castillo Passi and JuliaHealth for running the bounty program; to NumFOCUS for funding it; and to the maintainers of Metal.jl, KernelAbstractions.jl, Adapt.jl and Enzyme.jl, whose work this builds on.
+
+_Note: This blog post was drafted with the assistance of AI tools, which helped to frame and refine it._
