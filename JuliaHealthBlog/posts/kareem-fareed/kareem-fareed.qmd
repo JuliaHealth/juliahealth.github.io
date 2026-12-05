@@ -1,0 +1,194 @@
+---
+title: "Making KomaMRI.jl differentiable and compilable with Enzyme and Reactant"
+description: "I made KomaMRI's simulate function traceable all the way from RF waveform interpolation to spin evolution and signal acquisition, enabling gradient-based RF pulse design."
+author: "Kareem Fareed"
+date: "2026-11-29"
+categories:
+  - gsoc
+  - mri
+  - julia
+  - gpu
+  - simulation
+  - automatic differentiation
+toc: true
+image: false
+---
+
+# Meet me
+Hey everyone! My name is Kareem, an undergrad at Stanford studying biomedical computation. My interest in HPC, AI, and medicine brought me to KomaMRI.jl and adjacent MRI research. 
+Over the past 6 months I've been deeply immersed in the JuliaHealth community, and with the support of Google Summer of Code and NumFOCUS, I worked on enabling automatic differentiation and Reactant.jl compatibility for KomaMRI.
+
+# Some background
+
+[KomaMRI.jl](https://github.com/JuliaHealth/KomaMRI.jl) is an accurate, highly-performant Magnetic Resonance Imaging (MRI) simulator that has many applications for MRI and biophysics research. 
+One potential avenue of research that I'm currently pursuing involves using automatic differentiation to optimize radiofrequency pulses. Making this research viable required fast loss function gradients, motivating the use of [Enzyme.jl](https://enzyme.mit.edu/julia/stable/) with KomaMRI's GPU kernels.
+
+As powerful as Enzyme is, due to the highly-optimized nature of KomaMRI, the kernels were not immediately compatible. Another tool, [Reactant.jl](https://enzymead.github.io/Reactant.jl/stable/introduction/), can speed up execution by tracing Julia code into MLIR and compiling it with XLA. Reactant comes with its own compatibility requirements.
+To enable this category of applications for KomaMRI, we wanted to enable the use of Enzyme.jl and Reactant.jl with Koma's MRI simulations.
+
+# What I built
+
+Our main goal was to optimize an RF pulse using the gradient of a loss function that calls KomaMRI's high-level `simulate` function. Reactant traces the loss into MLIR and runs EnzymeMLIR to differentiate it during compilation. XLA then compiles the resulting gradient computation into an executable.
+
+To get there, we had to make the full function stack traceable by Reactant and ensure Enzyme could propagate gradients through the various kernel dispatches and internals.
+
+## Type compatability ([PR #814](https://github.com/JuliaHealth/KomaMRI.jl/pull/814)) {#type-compatability}
+
+Reactant, like JAX, uses its own abstract tracer types during its compilation passes. For example, we can compile a function that adds two arrays.
+
+```julia
+using Reactant
+
+add_arrays(x, y) = x + y
+
+x = Reactant.to_rarray(Float32[1, 2])
+y = Reactant.to_rarray(Float32[3, 4])
+compiled_add = Reactant.compile(add_arrays, (x, y))
+Array(compiled_add(x, y))  # Float32[4, 6]
+```
+
+`to_rarray` converts the inputs to concrete Reactant arrays. 
+During compilation, Reactant calls `add_arrays` with `TracedRArray{Float32,1}` placeholders. These carry the shape and type of each input, but no values. This enables Reactant to record the `+` operation without specializing on the values. 
+When we call `compiled_add`, the compiled program uses the actual values.
+
+If `add_arrays` required its arguments to be `Vector{Float32}`, the `TracedRArray` inputs wouldn't match the method signature.
+Due to its highly optimized nature, Koma used strict typing, which resulted in a lot of these type incompatabilities.
+
+The fix was just to relax these types so that Reactant traced types satisfied the constraints.
+
+These type changes affected the types that hold the spin properties and sampled sequence (`Phantom` and `DiscreteSequence`) and the types that represent magnetization and spin rotations (`Mag` and `Spinor`). 
+For example, `Spinor` used to require both coefficient vectors to have `Complex{T}` elements. 
+I relaxed the bound from `AbstractVector{Complex{T}}` to `AbstractVector` so the vectors could also hold Reactant's traced complex values. 
+
+```julia
+struct Spinor{T,A<:AbstractVector,B<:AbstractVector}
+    α::A
+    β::B
+end
+```
+
+I also relaxed the types of various buffers and method constraints that required the phantom and magnetization to share the same type parameter in the Bloch and Bloch–Magnus solvers.
+
+## Tracing spin excitation and precession ([PR #922](https://github.com/JuliaHealth/KomaMRI.jl/pull/922)) {#tracing-spin-excitation-and-precession}
+
+Next, Reactant got stuck before it could reach the spin kernels. It couldn't convert the `Phantom` that holds the spin data.
+
+When Reactant converts a struct, it uses the declared types of its fields to work out how to rebuild it. For example, the `x` field of a phantom with `Float32` spin positions is declared as `AbstractVector{Float32}`, even though it holds a `Vector{Float32}`. 
+A traced vector has Reactant's own element type, so it can't fit in that field.
+
+To fix this, I extended `Reactant.to_rarray` by adding a method for `Phantom` in KomaMRIBase's Reactant extension. 
+The method rebuilds the phantom with the actual types of its vectors and motion, then passes it to Reactant's generic conversion method. 
+In this example, the converted `x` field has a concrete Reactant array type, so Reactant can replace it with a traced array when it compiles the spin update.
+
+```julia
+phantom = Phantom(; x=Float32[0, 0.01])
+fieldtype(typeof(phantom), :x)  # AbstractVector{Float32}
+typeof(phantom.x)              # Vector{Float32}
+
+reactant_phantom = Reactant.to_rarray(phantom)
+fieldtype(typeof(reactant_phantom), :x)  # e.g. ConcretePJRTArray{Float32, 1, 1}
+```
+
+## Tracing sequence discretization ([PR #924](https://github.com/JuliaHealth/KomaMRI.jl/pull/924)) {#tracing-sequence-discretization}
+
+The next problem was keeping RF amplitudes traceable as Koma sampled the sequence.
+Koma pads the input waveform with zeros and interpolates it onto the simulation time grid. 
+Some of the buffers for those samples get allocated as plain Julia vectors, even when the input amplitudes were traced.
+
+I used `similar` to allocate the padding and interpolation buffers from the amplitude array, so traced inputs give us traced buffers. For example, the padding code allocates space for one zero at each end and copies the amplitudes into the middle.
+
+```julia
+out = similar(A, length(A) + 2)
+fill!(out, zero(eltype(A)))
+out[2:(end - 1)] .= A
+```
+
+When assembling the sampled blocks, I also promoted the sequence's `B1` buffer to a `Reactant.TracedRArray` before appending traced samples.
+
+Koma also used `is_on` to decide whether to include the waveform at all. That check looks for a nonzero amplitude. At trace time, Reactant only knows the shape and type of the amplitude vector, so it can't use those values to decide whether to keep the waveform.
+
+I added a `_has_waveform` function and defined a method for RF pulses with traced amplitude vectors in KomaMRIBase's Reactant extension. That method only checks whether the vector contains any samples.
+
+```julia
+is_on(x::RF) = is_on(x.A)
+is_on(x::AbstractArray{<:Number}) = any(!iszero, x)
+
+_has_waveform(rf::RF) = is_on(rf)
+_has_waveform(rf::RF{<:Reactant.AnyTracedRVector}) = !isempty(rf.A)
+```
+
+This keeps the waveform in the simulation even when its amplitudes start at zero, so Enzyme can still compute gradients with respect to them.
+
+## Differentiating through `simulate` ([PR #926](https://github.com/JuliaHealth/KomaMRI.jl/pull/926)) {#differentiating-through-simulate}
+
+Finally, these pieces were put together in `simulate`. I used the phantom's traced spin density array to allocate the signal buffer so Reactant could follow the writes as Koma collects the signal.
+
+```julia
+_simulation_signal(density::Reactant.AnyTracedRVector, dims) =
+    fill!(similar(density, ComplexF64, dims), 0)
+```
+
+Sequence blocks can have different lengths, and Reactant needs a fixed shape across loop iterations. For `Bloch`, I packed each block into a column, gave padded steps zero duration, and disabled acquisition for the padded samples. Here's the padding logic, where `L` is the padded block length.
+
+```julia
+valid_steps = [i < length(r) for i in 1:(L - 1), r in parts]
+Δt = packed_Δt .* traced(valid_steps)
+ADC = traced([i <= length(r) && seqd.ADC[r[i]] for i in 1:L, r in parts])
+```
+
+# How I tested it
+
+## Checking gradients against finite differences
+
+After getting the code to generate gradients, the next task was to confirm that the gradients are correct.
+I set up a small simulation with a loss that measures the difference between the acquired signal and a target signal. 
+As a reference gradient, I used five-point central finite differences and compared it to the AD generated losses.
+
+The CPU and CUDA tests check that the compiled loss matches the native Koma result and that the Enzyme gradient agrees with finite differences at `rtol=1e-8` and `atol=1e-10`. 
+These checks cover `BlochSimple`, `Bloch`, selected Bloch–Magnus methods, and `BlochDict`. [CPU tests](https://github.com/JuliaHealth/KomaMRI.jl/blob/bad39e9cc6af395bec05070337ac0638cacda709/KomaMRICore/test/runtests.jl#L959-L1022) · [CUDA tests](https://github.com/JuliaHealth/KomaMRI.jl/blob/bad39e9cc6af395bec05070337ac0638cacda709/KomaMRICore/test/reactant_cuda.jl)
+
+## Optimizing an RF pulse for the JuliaHealth logo
+
+Next, I wanted to test our target workflow: to optimize an RF pulse via a Reactant compiled Enzyme gradient calculation through `simulate`.
+For a 2D example, I used an image of the JuliaHealth logo to create a target of transverse magnetization. 
+The sequence uses a fixed spiral gradient to encode position in both directions. 
+I then optimized the RF waveform by minimizing the mean squared error between the output of `simulate` and the target.
+
+Here's an example of a loss and a short gradient descent loop. In this example, `x0` is the initial RF samples in tesla, `p` holds the simulation inputs and target, and `η` is the step size.
+
+```julia
+function loss(waveform, p)
+    seq = copy(p.seq_template)
+    seq.RF[1].A = waveform
+    Mxy = simulate(p.obj, seq, p.sys; sim_params=p.sim_params, verbose=false).xy
+    return sum(abs2, Mxy .- p.target) / length(p.target)
+end
+
+gradient(x, p) =
+    Enzyme.gradient(Enzyme.Reverse, loss, x, Enzyme.Const(p))[1]
+x0 = Reactant.to_rarray(zeros(ComplexF32, length(p.seq_template.RF[1].A)))
+compiled_gradient = Reactant.@allowscalar Reactant.compile(gradient, (x0, p))
+
+waveform = x0
+for _ in 1:15
+    waveform = waveform .- η .* compiled_gradient(waveform, p)
+end
+```
+
+The figure below uses a spiral k-space trajectory. I initialized every RF sample to zero, and ran 14 gradient descent steps. The optimized pulse was run through `simulate` to make the figure.
+
+![From left to right, the JuliaHealth logo, the target created from it, and the simulation of the optimized RF pulse.](juliahealth-rf-excitation.png){#fig-juliahealth-excitation fig-alt="The JuliaHealth logo beside two nearly identical magnetization maps, both showing three circles with sharp winding staff symbols."}
+
+The compiled gradient loop is also used for one-dimensional slice selection in the [RF pulse design tutorial](https://github.com/JuliaHealth/KomaMRI.jl/blob/bad39e9cc6af395bec05070337ac0638cacda709/examples/3.tutorials/lit-11-ReverseModeRFOptimization.jl).
+
+# What comes next
+
+Having gradients through `simulate` lets us use a simulation as part of an optimization. We talked above about RF optimization, but it also opens up physics-based MRI reconstruction, and many other ideas.
+
+Another direction I'm exploring is agentic sequence design. [MRISeqBench](https://github.com/KookiesNKareem/MRISeqBench) uses KomaMRI to evaluate sequences that agents write and revise. I'd like to see if an agent could use gradients from `simulate` to refine the RF pulse in a sequence it proposes.
+
+Reactant compilation can be slow, and on short runs it may take more time than it saves. So far, we've only tested Enzyme and Reactant together, and Enzyme on its own still fails or hangs in some cases.
+
+# Acknowledgements
+
+I am incredibly grateful to Carlos Castillo-Passi for conceiving the idea and being incredibly supportive throughout this process. Without his careful maintenance of KomaMRI and his constant mentorship throughout this project I would not have been able to accomplish this work. I'd also like to thank Dr. Daniel Ennis for enabling me to pursue research associated with this project. Additionally, I'd like to thank Google Summer of Code and NumFOCUS for supporting these contributions to open-source. Finally, Charles McGrath and Jakub Mitura provided significant mentorship associated with the GSoC project. 
