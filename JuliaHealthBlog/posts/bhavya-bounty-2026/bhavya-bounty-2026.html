@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.9">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="Bhavya Goyal">
+<meta name="dcterms.date" content="2026-12-05">
+<meta name="description" content="How MedImages.jl, MedEye3d.jl, MedPipe3D.jl and MedEval3D.jl came to run on the GPU of a MacBook through Metal.jl, with CT, PET and PET/CT screenshots from the viewer, what I learned on the way, and what still does not work.">
+
+<title>JuliaHealth Bounty 2026: Apple Metal GPU Support for the Med*3D Packages – JuliaHealth</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../../">
+<link href="../../../assets/favicon.ico" rel="icon">
+<script src="../../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../../site_libs/bootstrap/bootstrap-ade0b3b27754780b4bf3d64e3b8c0327.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+
+<link rel="stylesheet" href="../../../styles.css">
+</head>
+
+<body class="nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <div id="quarto-announcement" data-announcement-id="fdcc6ba07ee5c4e92eba5725cbff0470" class="alert alert-primary hidden"><i class="bi bi-megaphone quarto-announcement-icon"></i><div class="quarto-announcement-content">
+<p><a href="https://juliacon.org/2026/"><strong>JuliaCon 2026</strong></a>: Submit your talks for the Health Mini-Symposium <a href="https://pretalx.com/juliacon-2026/talk/NR9PGW/">here</a>!</p>
+</div><i class="bi bi-x-lg quarto-announcement-action"></i></div>
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../../../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../../../assets/images/logo.png" alt="JuliaHub Logo" class="navbar-logo light-content">
+    <img src="../../../assets/images/logo.png" alt="JuliaHub Logo" class="navbar-logo dark-content">
+    </a>
+    <a class="navbar-brand" href="../../../index.html">
+    <span class="navbar-title">JuliaHealth</span>
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../../index.html"> <i class="bi bi-house-door" role="img">
+</i> 
+<span class="menu-text">Home</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../../pages/packages.html"> <i class="bi bi-boxes" role="img">
+</i> 
+<span class="menu-text">Packages</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../../JuliaHealthBlog/index.html"> <i class="bi bi-journal-richtext" role="img">
+</i> 
+<span class="menu-text">Blogs</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-ecosystem" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+      <i class="bi bi-diagram-3" role="img">
+</i> 
+ <span class="menu-text">Ecosystem</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-ecosystem">    
+        <li>
+    <a class="dropdown-item" href="../../../pages/ecosystem_health.html"><i class="bi bi-activity" role="img">
+</i> 
+ <span class="dropdown-text">Ecosystem Health</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link" href="../../../pages/connect_with_us.html"> <i class="bi bi-chat-heart" role="img">
+</i> 
+<span class="menu-text">Connect With Us</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-more" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">More</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-more">    
+        <li>
+    <a class="dropdown-item" href="../../../pages/meeting_notes.html"><i class="bi bi-card-text" role="img">
+</i> 
+ <span class="dropdown-text">Meetings Notes</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../../pages/related_organizations.html"><i class="bi bi-buildings" role="img">
+</i> 
+ <span class="dropdown-text">Related Organizations</span></a>
+  </li>  
+    </ul>
+  </li>
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#hello-everyone" id="toc-hello-everyone" class="nav-link active" data-scroll-target="#hello-everyone">Hello Everyone! 👋</a></li>
+  <li><a href="#the-packages" id="toc-the-packages" class="nav-link" data-scroll-target="#the-packages">The packages</a></li>
+  <li><a href="#medimages.jl-one-code-path-for-every-gpu" id="toc-medimages.jl-one-code-path-for-every-gpu" class="nav-link" data-scroll-target="#medimages.jl-one-code-path-for-every-gpu">MedImages.jl: one code path for every GPU</a></li>
+  <li><a href="#medeye3d.jl-the-viewer-opens-on-macos" id="toc-medeye3d.jl-the-viewer-opens-on-macos" class="nav-link" data-scroll-target="#medeye3d.jl-the-viewer-opens-on-macos">MedEye3d.jl: the viewer opens on macOS</a>
+  <ul class="collapse">
+  <li><a href="#pet" id="toc-pet" class="nav-link" data-scroll-target="#pet">PET</a></li>
+  <li><a href="#pet-over-ct" id="toc-pet-over-ct" class="nav-link" data-scroll-target="#pet-over-ct">PET over CT</a></li>
+  </ul></li>
+  <li><a href="#medpipe3d.jl-the-pipeline" id="toc-medpipe3d.jl-the-pipeline" class="nav-link" data-scroll-target="#medpipe3d.jl-the-pipeline">MedPipe3D.jl: the pipeline</a></li>
+  <li><a href="#medeval3d.jl-metrics-without-an-nvidia-driver" id="toc-medeval3d.jl-metrics-without-an-nvidia-driver" class="nav-link" data-scroll-target="#medeval3d.jl-metrics-without-an-nvidia-driver">MedEval3D.jl: metrics without an NVIDIA driver</a></li>
+  <li><a href="#what-does-not-work-yet" id="toc-what-does-not-work-yet" class="nav-link" data-scroll-target="#what-does-not-work-yet">What does not work yet</a></li>
+  <li><a href="#what-i-learned" id="toc-what-i-learned" class="nav-link" data-scroll-target="#what-i-learned">What I learned</a></li>
+  <li><a href="#contributing-through-the-bounty-program" id="toc-contributing-through-the-bounty-program" class="nav-link" data-scroll-target="#contributing-through-the-bounty-program">Contributing through the bounty program</a></li>
+  <li><a href="#whats-next" id="toc-whats-next" class="nav-link" data-scroll-target="#whats-next">What’s next</a></li>
+  <li><a href="#acknowledgments" id="toc-acknowledgments" class="nav-link" data-scroll-target="#acknowledgments">Acknowledgments</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title">JuliaHealth Bounty 2026: Apple Metal GPU Support for the Med*3D Packages</h1>
+  <div class="quarto-categories">
+    <div class="quarto-category">bounty</div>
+    <div class="quarto-category">numfocus</div>
+    <div class="quarto-category">sdg</div>
+    <div class="quarto-category">gpu</div>
+    <div class="quarto-category">metal</div>
+    <div class="quarto-category">imaging</div>
+    <div class="quarto-category">julia</div>
+  </div>
+  </div>
+
+<div>
+  <div class="description">
+    How MedImages.jl, MedEye3d.jl, MedPipe3D.jl and MedEval3D.jl came to run on the GPU of a MacBook through Metal.jl, with CT, PET and PET/CT screenshots from the viewer, what I learned on the way, and what still does not work.
+  </div>
+</div>
+
+
+<div class="quarto-title-meta">
+
+    <div>
+    <div class="quarto-title-meta-heading">Author</div>
+    <div class="quarto-title-meta-contents">
+             <p>Bhavya Goyal </p>
+          </div>
+  </div>
+    
+    <div>
+    <div class="quarto-title-meta-heading">Published</div>
+    <div class="quarto-title-meta-contents">
+      <p class="date">December 5, 2026</p>
+    </div>
+  </div>
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<section id="hello-everyone" class="level1">
+<h1>Hello Everyone! 👋</h1>
+<p>I am Bhavya. Some of you met me this summer through my GSoC project, <a href="../../../JuliaHealthBlog/posts/bhavya-gsoc-2026/medcapsnet-gsoc-2026.html">MedCapsNet.jl</a>. Near the end of that project I tried to train on my MacBook’s GPU through Metal.jl, ran into a memory leak, and went back to the CPU. For the JuliaHealth 2026 Bounty Program I returned to Apple GPUs on purpose, with the bounty “<a href="https://github.com/JuliaHealth/JuliaHealth2026BountyProgram/issues/4">Apple Metal GPU support for the Med*3D packages</a>”. A NumFOCUS Small Development Grant funds the program, and my mentors were Divyansh Goyal and Dr.&nbsp;Jakub Mitura.</p>
+<p>The idea is that someone with a MacBook should be able to load a CT scan, transform it on the GPU, look at it, and score a segmentation against a reference, without owning an NVIDIA machine. (A segmentation is a mask that marks which voxels belong to an organ or a tumour.) Metal is Apple’s GPU interface, and <a href="https://github.com/JuliaGPU/Metal.jl">Metal.jl</a> compiles Julia functions for it the way CUDA.jl does for NVIDIA cards.</p>
+<p>In this post I want to show what each package can now do on a Mac, with a lot of pictures, and then tell you what I learned and what the bounty was like from the inside. One caveat first: the pull requests are in review as I write, so what you see here is not in a release yet. They are MedImages.jl <a href="https://github.com/JuliaHealth/MedImages.jl/pull/74">#74</a>, <a href="https://github.com/JuliaHealth/MedImages.jl/pull/75">#75</a>, <a href="https://github.com/JuliaHealth/MedImages.jl/pull/76">#76</a>, <a href="https://github.com/JuliaHealth/MedImages.jl/pull/77">#77</a> and <a href="https://github.com/JuliaHealth/MedImages.jl/pull/78">#78</a>, MedPipe3D.jl <a href="https://github.com/JuliaHealth/MedPipe3D.jl/pull/42">#42</a> and <a href="https://github.com/JuliaHealth/MedPipe3D.jl/pull/43">#43</a>, MedEye3d.jl <a href="https://github.com/JuliaHealth/MedEye3d.jl/pull/35">#35</a> and MedEval3D.jl <a href="https://github.com/JuliaHealth/MedEval3D.jl/pull/25">#25</a>.</p>
+</section>
+<section id="the-packages" class="level1">
+<h1>The packages</h1>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Package</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="https://github.com/JuliaHealth/MedImages.jl">MedImages.jl</a></td>
+<td>Loads NIfTI, DICOM and HDF5 images with their spatial metadata, and rotates, scales, crops, pads and resamples them.</td>
+</tr>
+<tr class="even">
+<td><a href="https://github.com/JuliaHealth/MedEye3d.jl">MedEye3d.jl</a></td>
+<td>An OpenGL viewer for 3D medical images and their segmentation masks.</td>
+</tr>
+<tr class="odd">
+<td><a href="https://github.com/JuliaHealth/MedPipe3D.jl">MedPipe3D.jl</a></td>
+<td>The pipeline that ties the others together for training and validating segmentation models.</td>
+</tr>
+<tr class="even">
+<td><a href="https://github.com/JuliaHealth/MedEval3D.jl">MedEval3D.jl</a></td>
+<td>Segmentation metrics such as Dice and Jaccard, computed on the GPU.</td>
+</tr>
+</tbody>
+</table>
+<p>When I started, none of the four worked on my Mac. MedImages.jl and MedEval3D.jl loaded CUDA.jl whether you had an NVIDIA card or not, and MedEval3D.jl then stopped with <code>CUDA driver not found</code>. MedPipe3D.jl could not install its own dependencies. MedEye3d.jl failed with a shader error before it drew a single pixel.</p>
+</section>
+<section id="medimages.jl-one-code-path-for-every-gpu" class="level1">
+<h1>MedImages.jl: one code path for every GPU</h1>
+<p>MedImages.jl does its voxel work in kernels, small functions that the GPU runs once per output voxel. They were already written with <a href="https://github.com/JuliaGPU/KernelAbstractions.jl">KernelAbstractions.jl</a>, so the same kernel can run on a CPU or on any vendor’s GPU. The code around the kernels was what tied the package to NVIDIA: every place that moved data to the GPU said <code>CuArray(x)</code>.</p>
+<p>I replaced each of those with <code>Adapt.adapt(backend, x)</code>, which gives a <code>CuArray</code> on CUDA, an <code>MtlArray</code> on Metal and a plain <code>Array</code> on the CPU. Then I moved CUDA.jl out of the required dependencies. CUDA.jl and Metal.jl are now optional: MedImages.jl installs and loads without either, and a small package extension switches on when you load the one that matches your machine.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode julia code-with-copy"><code class="sourceCode julia"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">using</span> <span class="bu">MedImages</span>, <span class="bu">KernelAbstractions</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">using</span> <span class="bu">Metal</span>                                  <span class="co"># on NVIDIA: using CUDA</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>ct <span class="op">=</span> <span class="fu">load_image</span>(<span class="st">"volume-0.nii.gz"</span>, <span class="st">"CT"</span>)</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>gpu_ct <span class="op">=</span> <span class="fu">to_backend</span>(<span class="fu">MetalBackend</span>(), ct)      <span class="co"># on NVIDIA: CUDABackend()</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>rotated <span class="op">=</span> <span class="fu">rotate_mi</span>(gpu_ct, <span class="fl">3</span>, <span class="fl">30.0</span>, Linear_en)                        <span class="co"># 30 degrees about axis 3</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>resampled <span class="op">=</span> <span class="fu">resample_to_spacing</span>(gpu_ct, (<span class="fl">1.5</span>, <span class="fl">1.5</span>, <span class="fl">1.5</span>), Linear_en)    <span class="co"># new spacing in mm</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>Linear_en</code> asks for linear interpolation. <code>to_backend</code> is new. It moves the voxels to the device and records the device in the image. The origin, spacing and direction of the image stay on the CPU in double precision, so the geometry of a transformed image comes out the same on every device.</p>
+<p>Metal brought one rule that CUDA does not have: no 64-bit floats. Julia reads <code>1e-8</code> and a voxel spacing like <code>(0.7, 0.7, 5.0)</code> as <code>Float64</code>, and Metal refuses to compile any kernel that receives one. Most of the remaining work in MedImages.jl was finding those values and converting them before they reach a kernel.</p>
+<p>Here is the result, computed on the GPU of an Apple M5 Pro from the abdominal CT in the MedImages.jl test data:</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medimages-transforms.png" class="img-fluid figure-img" alt="Seven grayscale CT panels: the original axial slice, the slice rotated by 30 degrees, an affine transform that shears and stretches it, a central crop, the slice scaled to 307 by 307 voxels, a flat 512 by 75 coronal cut through the stored array, and the same coronal cut after resampling to 240 by 250 voxels showing liver, kidneys and pelvis in natural proportion."></p>
+<figcaption>Each panel is one MedImages.jl call on an <code>MtlArray</code>, drawn one voxel per pixel. The first five are axial slices, horizontal cuts through the body. The last two are coronal cuts, the view from the front, and they show what resampling is for. The scan is stored in 5 mm slices, so a coronal cut through the raw array looks squashed. After <code>resample_to_spacing</code> to 1.5 mm in every direction the anatomy has its real proportions.</figcaption>
+</figure>
+</div>
+<p>On that CT the GPU returned the same voxels as the CPU for every transform with nearest-neighbour interpolation. With linear interpolation the largest difference anywhere was 0.034 Hounsfield units, in a scan whose values span 4434.</p>
+<p>And the speed, against 10 CPU threads of the same machine:</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="metal-speedup.png" class="img-fluid figure-img" alt="Horizontal bar chart of twelve transforms. resample_to_spacing with linear interpolation is 5.9 times faster on Metal, rotate_mi and resample_to_spacing with nearest-neighbour about 3.5 times, affine_transform_mi 2.2 to 2.5 times, pad_mi and resample_to_image about the same speed, and scale_mi is slower on Metal at 0.35 and 0.42 times the CPU speed."></p>
+<figcaption>Speedup of each MedImages.jl transform on the GPU over 10 CPU threads. Each time is the best of 3 calls after a warm-up call, with the image already on its device.</figcaption>
+</figure>
+</div>
+<p>Resampling to a new spacing is 5.9 times faster on the GPU, and rotation and the affine transform 2 to 3.5 times. Padding is a tie. <code>scale_mi</code> is slower on the GPU, because it builds its 8.3 million sampling points on the CPU and uploads them on every call. That is the first thing I want to speed up.</p>
+</section>
+<section id="medeye3d.jl-the-viewer-opens-on-macos" class="level1">
+<h1>MedEye3d.jl: the viewer opens on macOS</h1>
+<p>MedEye3d.jl draws with OpenGL, not with Metal, so its problem on a Mac was a different one. This was the part I most wanted to see working, and it started with this:</p>
+<pre><code>ERROR: LoadError: Shader creation error: ERROR: 0:4: 'layout' : syntax error: syntax error</code></pre>
+<p>A window that does not ask for an OpenGL version gets macOS’s legacy OpenGL 2.1, and MedEye3d’s shaders are written for a newer shading language. macOS hands out a modern OpenGL only when the window asks for the “core profile”, and 4.1 is the newest version it offers. Asking for it surfaced the next problems one at a time. The core profile has no <code>texture2D</code> function. It rejects the old lighting switches. And on a Retina display a 1000×800 window has a 2000×1600 framebuffer, so the image filled a quarter of the window until the viewport followed the framebuffer size.</p>
+<p>After that, the first CT came up:</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medeye3d-macos-ct.png" class="img-fluid figure-img" alt="MedEye3d window showing a grayscale axial CT slice through the abdomen with both kidneys and a vertebra visible, and a text panel on the right."></p>
+<figcaption>An axial slice of the MedImages.jl test CT in MedEye3d.jl on macOS, with an OpenGL 4.1 core context. The panel on the right shows the slice number.</figcaption>
+</figure>
+</div>
+<p>Radiologists look at CT through a “window”, the range of densities that gets spread over the grays, and the viewer has presets for it. F2 selects the soft-tissue window and F3 the lung window:</p>
+<div class="quarto-layout-panel" data-layout-ncol="2">
+<div class="quarto-layout-row">
+<div class="quarto-layout-cell" style="flex-basis: 50.0%;justify-content: flex-start;">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medeye3d-ct-soft-tissue.png" class="img-fluid figure-img" alt="The same axial CT slice with a narrow soft-tissue window: organs show in distinct grays and bone is white."></p>
+<figcaption>Soft-tissue window (F2).</figcaption>
+</figure>
+</div>
+</div>
+<div class="quarto-layout-cell" style="flex-basis: 50.0%;justify-content: flex-start;">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medeye3d-ct-lung.png" class="img-fluid figure-img" alt="The same axial CT slice with the lung window: the body is nearly uniform white and air-filled bowel stands out."></p>
+<figcaption>Lung window (F3).</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</div>
+<p>It is also an annotation tool. Dragging with the left mouse button paints on a mask, and the keyboard switches the viewing plane:</p>
+<div class="quarto-layout-panel" data-layout-ncol="2">
+<div class="quarto-layout-row">
+<div class="quarto-layout-cell" style="flex-basis: 50.0%;justify-content: flex-start;">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medeye3d-ct-annotation.png" class="img-fluid figure-img" alt="Axial CT slice with a short green diagonal stroke painted across a vertebra."></p>
+<figcaption>A stroke painted on the mask layer, in green.</figcaption>
+</figure>
+</div>
+</div>
+<div class="quarto-layout-cell" style="flex-basis: 50.0%;justify-content: flex-start;">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medeye3d-ct-coronal.png" class="img-fluid figure-img" alt="Coronal CT view showing the liver, both kidneys, the spine and the pelvis."></p>
+<figcaption>The same volume cut in the coronal plane.</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</div>
+<p>Two volumes can sit side by side, with a crosshair that follows the cursor in both:</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medeye3d-two-ct.png" class="img-fluid figure-img" alt="Two copies of an axial CT slice through the upper thighs side by side, each with a small white crosshair at the same position."></p>
+<figcaption>Multi-image mode: two CT volumes next to each other.</figcaption>
+</figure>
+</div>
+<p>Every mode is one call:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode julia code-with-copy"><code class="sourceCode julia"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">using</span> <span class="bu">MedEye3d</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>ct  <span class="op">=</span> (<span class="st">"ct.nii.gz"</span>, <span class="st">"CT"</span>)</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>pet <span class="op">=</span> (<span class="st">"pet.nii.gz"</span>, <span class="st">"PET"</span>)</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>MedEye3d.SegmentationDisplay.<span class="fu">displayImage</span>(ct)               <span class="co"># one image</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>MedEye3d.SegmentationDisplay.<span class="fu">displayImage</span>([[ct], [ct]])     <span class="co"># two images side by side</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>MedEye3d.SegmentationDisplay.<span class="fu">displayImage</span>(pet)              <span class="co"># PET alone</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>MedEye3d.SegmentationDisplay.<span class="fu">displayImage</span>([ct, pet])        <span class="co"># PET drawn over CT</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<section id="pet" class="level2">
+<h2 class="anchored" data-anchor-id="pet">PET</h2>
+<p>A PET scan shows where a radioactive tracer collects in the body, so it maps activity where CT maps density. MedEye3d.jl draws it in yellow and red. These screenshots use the sample whole-body PET/CT study that MedEye3d.jl’s own example scripts point to:</p>
+<div class="quarto-layout-panel" data-layout-ncol="2">
+<div class="quarto-layout-row">
+<div class="quarto-layout-cell" style="flex-basis: 50.0%;justify-content: flex-start;">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medeye3d-pet-axial.png" class="img-fluid figure-img" alt="Axial PET slice drawn in black, yellow and red: the outline of the body in yellow with red areas of high uptake in the centre."></p>
+<figcaption>PET alone, axial slice.</figcaption>
+</figure>
+</div>
+</div>
+<div class="quarto-layout-cell" style="flex-basis: 50.0%;justify-content: flex-start;">
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medeye3d-pet-coronal.png" class="img-fluid figure-img" alt="Coronal whole-body PET slice from the shoulders to the thighs in yellow and red, with the spine, both kidneys and the pelvis in red."></p>
+<figcaption>PET alone, coronal slice.</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</div>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medeye3d-two-pet.png" class="img-fluid figure-img" alt="Two copies of an axial PET slice side by side in yellow and red."></p>
+<figcaption>Multi-image mode with two PET volumes.</figcaption>
+</figure>
+</div>
+</section>
+<section id="pet-over-ct" class="level2">
+<h2 class="anchored" data-anchor-id="pet-over-ct">PET over CT</h2>
+<p>The picture I had been waiting for is the fusion view, with the PET drawn in colour over the gray CT. The two volumes have different sizes and voxel spacings, and the viewer resamples the PET onto the CT grid before it draws. In this mode the PET uses a blue-to-red scale:</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medeye3d-petct-axial.png" class="img-fluid figure-img" alt="Axial CT slice through the pelvis in gray with the scanner table below, overlaid with PET uptake in blue and green and one small red spot of high uptake."></p>
+<figcaption>PET/CT overlay, axial slice through the pelvis. Blue marks low tracer uptake and red the highest.</figcaption>
+</figure>
+</div>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medeye3d-petct-coronal.png" class="img-fluid figure-img" alt="Coronal whole-body CT in gray from the base of the skull to the thighs, overlaid with PET uptake: the brain is red, the liver blue-green, and thin red lines run down the abdomen."></p>
+<figcaption>PET/CT overlay, coronal slice. The brain, at the top edge, takes up the most tracer.</figcaption>
+</figure>
+</div>
+<p>One practical note for Mac users: start Julia with <code>-t 4,1</code>, which gives it one interactive thread. With <code>-t 4,2</code>, GLFW.jl, the window library, stops with a threading error.</p>
+</section>
+</section>
+<section id="medpipe3d.jl-the-pipeline" class="level1">
+<h1>MedPipe3D.jl: the pipeline</h1>
+<p>MedPipe3D.jl needed repairs before I could port anything. Its <code>master</code> branch asks for a pair of package versions that cannot be installed together. With that fixed, loading it crashed Julia: two of its dependencies call into Python, each through a different bridge, and the second bridge crashed when the first had already started Python. A first, small pull request makes it install, load and run again.</p>
+<p>The second one replaces each <code>CuArray(x)</code> with a device chosen at run time through MLDataDevices.jl, the package Lux.jl uses to move data, and makes CUDA.jl optional here too. The pipeline’s own kernels now run on Metal. Blur and elastic deformation are augmentations, which make a training set more varied. Dilation, erosion and the largest connected component clean up a predicted mask:</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="medpipe3d-kernels.png" class="img-fluid figure-img" alt="Four panels of the same axial CT block: the original, a blurred copy, a copy with wavy elastic distortion, and the original with bone marked in blue as the largest connected component and a few small separate pieces marked in red."></p>
+<figcaption>MedPipe3D.jl on the Apple GPU, on a 256×256×48 block of the test CT. From the left: the input, a Gaussian blur, an elastic deformation, and a post-processing step that keeps the largest connected piece of a thresholded mask and drops the fragments.</figcaption>
+</figure>
+</div>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Kernel</th>
+<th>10 CPU threads (ms)</th>
+<th>Metal (ms)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Largest connected component, 96³ mask</td>
+<td>83.9</td>
+<td>40.9</td>
+</tr>
+<tr class="even">
+<td>Gaussian blur, 128³</td>
+<td>44.1</td>
+<td>15.0</td>
+</tr>
+<tr class="odd">
+<td>Erosion, 128³</td>
+<td>12.3</td>
+<td>4.3</td>
+</tr>
+<tr class="even">
+<td>Dilation, 128³</td>
+<td>7.6</td>
+<td>7.3</td>
+</tr>
+<tr class="odd">
+<td>Elastic deformation, linear, 128³</td>
+<td>3.1</td>
+<td>7.8</td>
+</tr>
+</tbody>
+</table>
+<p>A Lux.jl network with two 3D convolutions also runs inference on Metal and gives the CPU’s answer to within 0.0001.</p>
+</section>
+<section id="medeval3d.jl-metrics-without-an-nvidia-driver" class="level1">
+<h1>MedEval3D.jl: metrics without an NVIDIA driver</h1>
+<p>MedEval3D.jl was the bounty’s optional stretch goal. Its ten metrics and four loss functions now run on whichever device holds their input, and CUDA.jl is optional there as well. Most of the metrics come from three numbers: how many voxels are true positives, false positives and false negatives. A new kernel counts them in chunks of 1024 voxels, one chunk per GPU thread.</p>
+<p>On a 512×512×317 volume all ten metrics came out bit for bit equal on the CPU and on Metal. That is possible on a device without <code>Float64</code> because the GPU only counts, and the division happens afterwards on the CPU. Computing all ten took 93.4 ms on one CPU thread, 20.5 ms on eight, and 14.5 ms on Metal.</p>
+</section>
+<section id="what-does-not-work-yet" class="level1">
+<h1>What does not work yet</h1>
+<p><strong>Gradients through the interpolating transforms.</strong> MedImages.jl is differentiable: you can take the gradient of a loss through a rotation or a resampling, which image registration needs. It gets those gradients from Enzyme.jl. On Metal that fails for <code>rotate_mi</code>, <code>scale_mi</code>, <code>affine_transform_mi</code> and <code>resample_to_spacing</code>. The bounty asked me to investigate and document this. I found two causes. Enzyme rejects the integer conversions in the kernels, and when I rewrote those, Metal’s own shader compiler crashed on the code Enzyme produced. Gradients of <code>translate_mi</code>, <code>crop_mi</code>, <code>pad_mi</code> and <code>change_orientation</code> do work on Metal.</p>
+<p><strong>Training on Metal.</strong> This is where my summer project stopped, and it is still out of reach, for a different reason. One training step of a 3D convolutional network fails inside NNlib.jl’s convolution gradient. On a Mac the GPU can run the MedPipe3D.jl kernels and inference, and training needs the CPU.</p>
+<p><strong>NVIDIA.</strong> I do not own an NVIDIA GPU. I changed code that CUDA users run, and somebody with the right hardware has to run it before these pull requests merge.</p>
+</section>
+<section id="what-i-learned" class="level1">
+<h1>What I learned</h1>
+<p>Julia is a subtle language, and I loved exploring every bit of it. One function can run on a CPU, on an NVIDIA card or on an Apple GPU, and the type of the array you hand it decides which. Watching that work across four packages taught me more about the language than any tutorial had. It also taught me how much the small things matter: a number written without a thought for its precision can stop a whole GPU program from compiling.</p>
+<p>I came in expecting to rewrite GPU code, and mostly did not have to. The parts that run on the GPU were already portable. The work was in the ordinary code around them, the kind nobody thinks of as GPU code at all.</p>
+<p>GPU programming taught me to measure before I believe. Some operations ran almost six times faster on the GPU, one ran slower, and one was a tie. A GPU pays for every trip between its memory and the computer’s, and I only found where those trips were hiding by timing each operation on its own.</p>
+<p>I learned to try things on a real scan early. Two bugs showed up only on a real CT, and neither would have appeared on made-up data. And I picked up some graphics programming along the way, which I had not planned on.</p>
+<p>Most of all, this project made me want to go further. I am very excited to keep working on GPU programming and inference engineering, to build more accelerated software, and to design large computing software that runs across GPU backends: CUDA, Apple Metal, and even Vulkan.</p>
+</section>
+<section id="contributing-through-the-bounty-program" class="level1">
+<h1>Contributing through the bounty program</h1>
+<p>The bounty felt very different from GSoC. In the summer I had months and one repository that was mine. Here I had one issue, four repositories that other people wrote, and a list in the issue that said what had to be true at the end. I came to rely on that list. When I was unsure whether something was in scope, I read it again, and it usually answered me.</p>
+<p>Most of my early time went into reading. Before I could change anything I had to get each package to load, and that meant learning how four codebases were put together and where each one assumed an NVIDIA card. For two of the four, the first pull request has nothing to do with Metal, because that fix had to exist before the Metal work could be checked.</p>
+<p>I also learned to keep changes small. MedImages.jl goes up as five pull requests, where one would have been easier for me and much harder for Divyansh and Jakub to review. The first only declares missing dependencies. The second is a refactor that changes no behaviour. By the time Metal appears, the diff that adds it is short.</p>
+<p>And I learned to write down what I could not check. I have one Mac and no NVIDIA GPU, so every pull request has a section that says which machines the change ran on and which it did not. I now think it is the most useful paragraph for the person who reviews the work.</p>
+<p>If you are thinking about taking a JuliaHealth bounty, my advice is to pick one whose problem you have already met yourself. I knew what it was like for a Mac to be shut out of these packages, and that kept me going through the stretch when nothing would load.</p>
+</section>
+<section id="whats-next" class="level1">
+<h1>What’s next</h1>
+<ul>
+<li>Getting the CUDA path run on an NVIDIA GPU.</li>
+<li>Building the <code>scale_mi</code> sampling points on the device.</li>
+<li>Rewriting the integer conversions in the kernels so that Enzyme has a chance on Metal, and reporting the shader compiler crash upstream.</li>
+<li>Following the NNlib.jl work that training on Metal depends on.</li>
+</ul>
+</section>
+<section id="acknowledgments" class="level1">
+<h1>Acknowledgments</h1>
+<p>Thank you to my mentors, Divyansh Goyal and Dr.&nbsp;Jakub Mitura, for the bounty and for the Med*3D packages themselves; to Carlos Castillo Passi and JuliaHealth for running the bounty program; to NumFOCUS for funding it; and to the maintainers of Metal.jl, KernelAbstractions.jl, Adapt.jl and Enzyme.jl, whose work this builds on.</p>
+<p><em>Note: This blog post was drafted with the assistance of AI tools, which helped to frame and refine it.</em></p>
+
+
+</section>
+
+<div id="quarto-appendix" class="default"><section class="quarto-appendix-contents" id="quarto-citation"><h2 class="anchored quarto-appendix-heading">Citation</h2><div><div class="quarto-appendix-secondary-label">BibTeX citation:</div><div class="code-copy-outer-scaffold"><pre class="sourceCode quarto-appendix-bibtex code-with-copy"><code class="sourceCode bibtex">@online{goyal2026,
+  author = {Goyal, Bhavya},
+  title = {JuliaHealth {Bounty} 2026: {Apple} {Metal} {GPU} {Support}
+    for the {Med*3D} {Packages}},
+  date = {2026-12-05},
+  langid = {en}
+}
+</code></pre><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div><div class="quarto-appendix-secondary-label">For attribution, please cite this work as:</div><div id="ref-goyal2026" class="csl-entry quarto-appendix-citeas" role="listitem">
+Goyal, Bhavya. 2026. <span>“JuliaHealth Bounty 2026: Apple Metal GPU
+Support for the Med*3D Packages.”</span> December 5.
+</div></div></section></div></main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<script src="https://utteranc.es/client.js" repo="JuliaHealth/JuliaHealthBlog" issue-term="title" theme="github-dark" crossorigin="anonymous" async="">
+</script>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+      <i class="bi bi-c-circle" role="img">
+</i> 
+ Copyright 2024-25, JuliaHealth.
+  </li>  
+</ul>
+    </div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    </div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/JuliaHealth/JuliaHealthBlog">
+<p>Report Issue</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>
