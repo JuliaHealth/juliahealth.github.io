@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.9">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="Kareem Fareed">
+<meta name="dcterms.date" content="2026-11-29">
+<meta name="description" content="I made KomaMRI’s simulate function traceable all the way from RF waveform interpolation to spin evolution and signal acquisition, enabling gradient-based RF pulse design.">
+
+<title>Making KomaMRI.jl differentiable and compilable with Enzyme and Reactant – JuliaHealth</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../../">
+<link href="../../../assets/favicon.ico" rel="icon">
+<script src="../../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="../../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../../site_libs/bootstrap/bootstrap-8bf845f245b3f1507e3fab3594fd39a5.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+
+<link rel="stylesheet" href="../../../styles.css">
+</head>
+
+<body class="nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <div id="quarto-announcement" data-announcement-id="fdcc6ba07ee5c4e92eba5725cbff0470" class="alert alert-primary hidden"><i class="bi bi-megaphone quarto-announcement-icon"></i><div class="quarto-announcement-content">
+<p><a href="https://juliacon.org/2026/"><strong>JuliaCon 2026</strong></a>: Submit your talks for the Health Mini-Symposium <a href="https://pretalx.com/juliacon-2026/talk/NR9PGW/">here</a>!</p>
+</div><i class="bi bi-x-lg quarto-announcement-action"></i></div>
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a href="../../../index.html" class="navbar-brand navbar-brand-logo">
+    <img src="../../../assets/images/logo.png" alt="JuliaHub Logo" class="navbar-logo light-content">
+    <img src="../../../assets/images/logo.png" alt="JuliaHub Logo" class="navbar-logo dark-content">
+    </a>
+    <a class="navbar-brand" href="../../../index.html">
+    <span class="navbar-title">JuliaHealth</span>
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../../../index.html"> <i class="bi bi-house-door" role="img">
+</i> 
+<span class="menu-text">Home</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../../pages/packages.html"> <i class="bi bi-boxes" role="img">
+</i> 
+<span class="menu-text">Packages</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../../../JuliaHealthBlog/index.html"> <i class="bi bi-journal-richtext" role="img">
+</i> 
+<span class="menu-text">Blogs</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-ecosystem" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+      <i class="bi bi-diagram-3" role="img">
+</i> 
+ <span class="menu-text">Ecosystem</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-ecosystem">    
+        <li>
+    <a class="dropdown-item" href="../../../pages/ecosystem_health.html"><i class="bi bi-activity" role="img">
+</i> 
+ <span class="dropdown-text">Ecosystem Health</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link" href="../../../pages/connect_with_us.html"> <i class="bi bi-chat-heart" role="img">
+</i> 
+<span class="menu-text">Connect With Us</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-more" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">More</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-more">    
+        <li>
+    <a class="dropdown-item" href="../../../pages/meeting_notes.html"><i class="bi bi-card-text" role="img">
+</i> 
+ <span class="dropdown-text">Meetings Notes</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../../../pages/related_organizations.html"><i class="bi bi-buildings" role="img">
+</i> 
+ <span class="dropdown-text">Related Organizations</span></a>
+  </li>  
+    </ul>
+  </li>
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#meet-me" id="toc-meet-me" class="nav-link active" data-scroll-target="#meet-me">Meet me</a></li>
+  <li><a href="#some-background" id="toc-some-background" class="nav-link" data-scroll-target="#some-background">Some background</a></li>
+  <li><a href="#what-i-built" id="toc-what-i-built" class="nav-link" data-scroll-target="#what-i-built">What I built</a>
+  <ul class="collapse">
+  <li><a href="#type-compatability" id="toc-type-compatability" class="nav-link" data-scroll-target="#type-compatability">Type compatability (PR #814)</a></li>
+  <li><a href="#tracing-spin-excitation-and-precession" id="toc-tracing-spin-excitation-and-precession" class="nav-link" data-scroll-target="#tracing-spin-excitation-and-precession">Tracing spin excitation and precession (PR #922)</a></li>
+  <li><a href="#tracing-sequence-discretization" id="toc-tracing-sequence-discretization" class="nav-link" data-scroll-target="#tracing-sequence-discretization">Tracing sequence discretization (PR #924)</a></li>
+  <li><a href="#differentiating-through-simulate" id="toc-differentiating-through-simulate" class="nav-link" data-scroll-target="#differentiating-through-simulate">Differentiating through <code>simulate</code> (PR #926)</a></li>
+  </ul></li>
+  <li><a href="#how-i-tested-it" id="toc-how-i-tested-it" class="nav-link" data-scroll-target="#how-i-tested-it">How I tested it</a>
+  <ul class="collapse">
+  <li><a href="#checking-gradients-against-finite-differences" id="toc-checking-gradients-against-finite-differences" class="nav-link" data-scroll-target="#checking-gradients-against-finite-differences">Checking gradients against finite differences</a></li>
+  <li><a href="#optimizing-an-rf-pulse-for-the-juliahealth-logo" id="toc-optimizing-an-rf-pulse-for-the-juliahealth-logo" class="nav-link" data-scroll-target="#optimizing-an-rf-pulse-for-the-juliahealth-logo">Optimizing an RF pulse for the JuliaHealth logo</a></li>
+  </ul></li>
+  <li><a href="#what-comes-next" id="toc-what-comes-next" class="nav-link" data-scroll-target="#what-comes-next">What comes next</a></li>
+  <li><a href="#acknowledgements" id="toc-acknowledgements" class="nav-link" data-scroll-target="#acknowledgements">Acknowledgements</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title">Making KomaMRI.jl differentiable and compilable with Enzyme and Reactant</h1>
+  <div class="quarto-categories">
+    <div class="quarto-category">gsoc</div>
+    <div class="quarto-category">mri</div>
+    <div class="quarto-category">julia</div>
+    <div class="quarto-category">gpu</div>
+    <div class="quarto-category">simulation</div>
+    <div class="quarto-category">automatic differentiation</div>
+  </div>
+  </div>
+
+<div>
+  <div class="description">
+    I made KomaMRI’s simulate function traceable all the way from RF waveform interpolation to spin evolution and signal acquisition, enabling gradient-based RF pulse design.
+  </div>
+</div>
+
+
+<div class="quarto-title-meta">
+
+    <div>
+    <div class="quarto-title-meta-heading">Author</div>
+    <div class="quarto-title-meta-contents">
+             <p>Kareem Fareed </p>
+          </div>
+  </div>
+    
+    <div>
+    <div class="quarto-title-meta-heading">Published</div>
+    <div class="quarto-title-meta-contents">
+      <p class="date">November 29, 2026</p>
+    </div>
+  </div>
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<section id="meet-me" class="level1">
+<h1>Meet me</h1>
+<p>Hey everyone! My name is Kareem, an undergrad at Stanford studying biomedical computation. My interest in HPC, AI, and medicine brought me to KomaMRI.jl and adjacent MRI research. Over the past 6 months I’ve been deeply immersed in the JuliaHealth community, and with the support of Google Summer of Code and NumFOCUS, I worked on enabling automatic differentiation and Reactant.jl compatibility for KomaMRI.</p>
+</section>
+<section id="some-background" class="level1">
+<h1>Some background</h1>
+<p><a href="https://github.com/JuliaHealth/KomaMRI.jl">KomaMRI.jl</a> is an accurate, highly-performant Magnetic Resonance Imaging (MRI) simulator that has many applications for MRI and biophysics research. One potential avenue of research that I’m currently pursuing involves using automatic differentiation to optimize radiofrequency pulses. Making this research viable required fast loss function gradients, motivating the use of <a href="https://enzyme.mit.edu/julia/stable/">Enzyme.jl</a> with KomaMRI’s GPU kernels.</p>
+<p>As powerful as Enzyme is, due to the highly-optimized nature of KomaMRI, the kernels were not immediately compatible. Another tool, <a href="https://enzymead.github.io/Reactant.jl/stable/introduction/">Reactant.jl</a>, can speed up execution by tracing Julia code into MLIR and compiling it with XLA. Reactant comes with its own compatibility requirements. To enable this category of applications for KomaMRI, we wanted to enable the use of Enzyme.jl and Reactant.jl with Koma’s MRI simulations.</p>
+</section>
+<section id="what-i-built" class="level1">
+<h1>What I built</h1>
+<p>Our main goal was to optimize an RF pulse using the gradient of a loss function that calls KomaMRI’s high-level <code>simulate</code> function. Reactant traces the loss into MLIR and runs EnzymeMLIR to differentiate it during compilation. XLA then compiles the resulting gradient computation into an executable.</p>
+<p>To get there, we had to make the full function stack traceable by Reactant and ensure Enzyme could propagate gradients through the various kernel dispatches and internals.</p>
+<section id="type-compatability" class="level2">
+<h2 class="anchored" data-anchor-id="type-compatability">Type compatability (<a href="https://github.com/JuliaHealth/KomaMRI.jl/pull/814">PR #814</a>)</h2>
+<p>Reactant, like JAX, uses its own abstract tracer types during its compilation passes. For example, we can compile a function that adds two arrays.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode julia code-with-copy"><code class="sourceCode julia"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">using</span> <span class="bu">Reactant</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="fu">add_arrays</span>(x, y) <span class="op">=</span> x <span class="op">+</span> y</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>x <span class="op">=</span> Reactant.<span class="fu">to_rarray</span>(<span class="dt">Float32</span>[<span class="fl">1</span>, <span class="fl">2</span>])</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>y <span class="op">=</span> Reactant.<span class="fu">to_rarray</span>(<span class="dt">Float32</span>[<span class="fl">3</span>, <span class="fl">4</span>])</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>compiled_add <span class="op">=</span> Reactant.<span class="fu">compile</span>(add_arrays, (x, y))</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="fu">Array</span>(<span class="fu">compiled_add</span>(x, y))  <span class="co"># Float32[4, 6]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>to_rarray</code> converts the inputs to concrete Reactant arrays. During compilation, Reactant calls <code>add_arrays</code> with <code>TracedRArray{Float32,1}</code> placeholders. These carry the shape and type of each input, but no values. This enables Reactant to record the <code>+</code> operation without specializing on the values. When we call <code>compiled_add</code>, the compiled program uses the actual values.</p>
+<p>If <code>add_arrays</code> required its arguments to be <code>Vector{Float32}</code>, the <code>TracedRArray</code> inputs wouldn’t match the method signature. Due to its highly optimized nature, Koma used strict typing, which resulted in a lot of these type incompatabilities.</p>
+<p>The fix was just to relax these types so that Reactant traced types satisfied the constraints.</p>
+<p>These type changes affected the types that hold the spin properties and sampled sequence (<code>Phantom</code> and <code>DiscreteSequence</code>) and the types that represent magnetization and spin rotations (<code>Mag</code> and <code>Spinor</code>). For example, <code>Spinor</code> used to require both coefficient vectors to have <code>Complex{T}</code> elements. I relaxed the bound from <code>AbstractVector{Complex{T}}</code> to <code>AbstractVector</code> so the vectors could also hold Reactant’s traced complex values.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode julia code-with-copy"><code class="sourceCode julia"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> Spinor{T,A<span class="op">&lt;:</span><span class="dt">AbstractVector</span>,B<span class="op">&lt;:</span><span class="dt">AbstractVector</span>}</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    α<span class="op">::</span><span class="dt">A</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    β<span class="op">::</span><span class="dt">B</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="kw">end</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>I also relaxed the types of various buffers and method constraints that required the phantom and magnetization to share the same type parameter in the Bloch and Bloch–Magnus solvers.</p>
+</section>
+<section id="tracing-spin-excitation-and-precession" class="level2">
+<h2 class="anchored" data-anchor-id="tracing-spin-excitation-and-precession">Tracing spin excitation and precession (<a href="https://github.com/JuliaHealth/KomaMRI.jl/pull/922">PR #922</a>)</h2>
+<p>Next, Reactant got stuck before it could reach the spin kernels. It couldn’t convert the <code>Phantom</code> that holds the spin data.</p>
+<p>When Reactant converts a struct, it uses the declared types of its fields to work out how to rebuild it. For example, the <code>x</code> field of a phantom with <code>Float32</code> spin positions is declared as <code>AbstractVector{Float32}</code>, even though it holds a <code>Vector{Float32}</code>. A traced vector has Reactant’s own element type, so it can’t fit in that field.</p>
+<p>To fix this, I extended <code>Reactant.to_rarray</code> by adding a method for <code>Phantom</code> in KomaMRIBase’s Reactant extension. The method rebuilds the phantom with the actual types of its vectors and motion, then passes it to Reactant’s generic conversion method. In this example, the converted <code>x</code> field has a concrete Reactant array type, so Reactant can replace it with a traced array when it compiles the spin update.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode julia code-with-copy"><code class="sourceCode julia"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>phantom <span class="op">=</span> <span class="fu">Phantom</span>(; x<span class="op">=</span><span class="dt">Float32</span>[<span class="fl">0</span>, <span class="fl">0.01</span>])</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="fu">fieldtype</span>(<span class="fu">typeof</span>(phantom), <span class="op">:</span>x)  <span class="co"># AbstractVector{Float32}</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="fu">typeof</span>(phantom.x)              <span class="co"># Vector{Float32}</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>reactant_phantom <span class="op">=</span> Reactant.<span class="fu">to_rarray</span>(phantom)</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="fu">fieldtype</span>(<span class="fu">typeof</span>(reactant_phantom), <span class="op">:</span>x)  <span class="co"># e.g. ConcretePJRTArray{Float32, 1, 1}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="tracing-sequence-discretization" class="level2">
+<h2 class="anchored" data-anchor-id="tracing-sequence-discretization">Tracing sequence discretization (<a href="https://github.com/JuliaHealth/KomaMRI.jl/pull/924">PR #924</a>)</h2>
+<p>The next problem was keeping RF amplitudes traceable as Koma sampled the sequence. Koma pads the input waveform with zeros and interpolates it onto the simulation time grid. Some of the buffers for those samples get allocated as plain Julia vectors, even when the input amplitudes were traced.</p>
+<p>I used <code>similar</code> to allocate the padding and interpolation buffers from the amplitude array, so traced inputs give us traced buffers. For example, the padding code allocates space for one zero at each end and copies the amplitudes into the middle.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode julia code-with-copy"><code class="sourceCode julia"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>out <span class="op">=</span> <span class="fu">similar</span>(A, <span class="fu">length</span>(A) <span class="op">+</span> <span class="fl">2</span>)</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="fu">fill!</span>(out, <span class="fu">zero</span>(<span class="fu">eltype</span>(A)))</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>out[<span class="fl">2</span><span class="op">:</span>(<span class="kw">end</span> <span class="op">-</span> <span class="fl">1</span>)] <span class="op">.=</span> A</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>When assembling the sampled blocks, I also promoted the sequence’s <code>B1</code> buffer to a <code>Reactant.TracedRArray</code> before appending traced samples.</p>
+<p>Koma also used <code>is_on</code> to decide whether to include the waveform at all. That check looks for a nonzero amplitude. At trace time, Reactant only knows the shape and type of the amplitude vector, so it can’t use those values to decide whether to keep the waveform.</p>
+<p>I added a <code>_has_waveform</code> function and defined a method for RF pulses with traced amplitude vectors in KomaMRIBase’s Reactant extension. That method only checks whether the vector contains any samples.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode julia code-with-copy"><code class="sourceCode julia"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="fu">is_on</span>(x<span class="op">::</span><span class="dt">RF</span>) <span class="op">=</span> <span class="fu">is_on</span>(x.A)</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="fu">is_on</span>(x<span class="op">::</span><span class="dt">AbstractArray{&lt;:Number}</span>) <span class="op">=</span> <span class="fu">any</span>(!iszero, x)</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="fu">_has_waveform</span>(rf<span class="op">::</span><span class="dt">RF</span>) <span class="op">=</span> <span class="fu">is_on</span>(rf)</span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="fu">_has_waveform</span>(rf<span class="op">::</span><span class="dt">RF{&lt;:Reactant.AnyTracedRVector}</span>) <span class="op">=</span> !<span class="fu">isempty</span>(rf.A)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>This keeps the waveform in the simulation even when its amplitudes start at zero, so Enzyme can still compute gradients with respect to them.</p>
+</section>
+<section id="differentiating-through-simulate" class="level2">
+<h2 class="anchored" data-anchor-id="differentiating-through-simulate">Differentiating through <code>simulate</code> (<a href="https://github.com/JuliaHealth/KomaMRI.jl/pull/926">PR #926</a>)</h2>
+<p>Finally, these pieces were put together in <code>simulate</code>. I used the phantom’s traced spin density array to allocate the signal buffer so Reactant could follow the writes as Koma collects the signal.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode julia code-with-copy"><code class="sourceCode julia"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">_simulation_signal</span>(density<span class="op">::</span><span class="dt">Reactant.AnyTracedRVector</span>, dims) <span class="op">=</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>    <span class="fu">fill!</span>(<span class="fu">similar</span>(density, <span class="dt">ComplexF64</span>, dims), <span class="fl">0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Sequence blocks can have different lengths, and Reactant needs a fixed shape across loop iterations. For <code>Bloch</code>, I packed each block into a column, gave padded steps zero duration, and disabled acquisition for the padded samples. Here’s the padding logic, where <code>L</code> is the padded block length.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode julia code-with-copy"><code class="sourceCode julia"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>valid_steps <span class="op">=</span> [i <span class="op">&lt;</span> <span class="fu">length</span>(r) for i <span class="kw">in</span> <span class="fl">1</span><span class="op">:</span>(L <span class="op">-</span> <span class="fl">1</span>), r <span class="kw">in</span> parts]</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>Δt <span class="op">=</span> packed_Δt <span class="op">.*</span> <span class="fu">traced</span>(valid_steps)</span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>ADC <span class="op">=</span> <span class="fu">traced</span>([i <span class="op">&lt;=</span> <span class="fu">length</span>(r) <span class="op">&amp;&amp;</span> seqd.ADC[r[i]] for i <span class="kw">in</span> <span class="fl">1</span><span class="op">:</span>L, r <span class="kw">in</span> parts])</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+<section id="how-i-tested-it" class="level1">
+<h1>How I tested it</h1>
+<section id="checking-gradients-against-finite-differences" class="level2">
+<h2 class="anchored" data-anchor-id="checking-gradients-against-finite-differences">Checking gradients against finite differences</h2>
+<p>After getting the code to generate gradients, the next task was to confirm that the gradients are correct. I set up a small simulation with a loss that measures the difference between the acquired signal and a target signal. As a reference gradient, I used five-point central finite differences and compared it to the AD generated losses.</p>
+<p>The CPU and CUDA tests check that the compiled loss matches the native Koma result and that the Enzyme gradient agrees with finite differences at <code>rtol=1e-8</code> and <code>atol=1e-10</code>. These checks cover <code>BlochSimple</code>, <code>Bloch</code>, selected Bloch–Magnus methods, and <code>BlochDict</code>. <a href="https://github.com/JuliaHealth/KomaMRI.jl/blob/bad39e9cc6af395bec05070337ac0638cacda709/KomaMRICore/test/runtests.jl#L959-L1022">CPU tests</a> · <a href="https://github.com/JuliaHealth/KomaMRI.jl/blob/bad39e9cc6af395bec05070337ac0638cacda709/KomaMRICore/test/reactant_cuda.jl">CUDA tests</a></p>
+</section>
+<section id="optimizing-an-rf-pulse-for-the-juliahealth-logo" class="level2">
+<h2 class="anchored" data-anchor-id="optimizing-an-rf-pulse-for-the-juliahealth-logo">Optimizing an RF pulse for the JuliaHealth logo</h2>
+<p>Next, I wanted to test our target workflow: to optimize an RF pulse via a Reactant compiled Enzyme gradient calculation through <code>simulate</code>. For a 2D example, I used an image of the JuliaHealth logo to create a target of transverse magnetization. The sequence uses a fixed spiral gradient to encode position in both directions. I then optimized the RF waveform by minimizing the mean squared error between the output of <code>simulate</code> and the target.</p>
+<p>Here’s an example of a loss and a short gradient descent loop. In this example, <code>x0</code> is the initial RF samples in tesla, <code>p</code> holds the simulation inputs and target, and <code>η</code> is the step size.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode julia code-with-copy"><code class="sourceCode julia"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">function</span> <span class="fu">loss</span>(waveform, p)</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>    seq <span class="op">=</span> <span class="fu">copy</span>(p.seq_template)</span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    seq.RF[<span class="fl">1</span>].A <span class="op">=</span> waveform</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>    Mxy <span class="op">=</span> <span class="fu">simulate</span>(p.obj, seq, p.sys; sim_params<span class="op">=</span>p.sim_params, verbose<span class="op">=</span><span class="cn">false</span>).xy</span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="fu">sum</span>(abs2, Mxy <span class="op">.-</span> p.target) <span class="op">/</span> <span class="fu">length</span>(p.target)</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a><span class="kw">end</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a><span class="fu">gradient</span>(x, p) <span class="op">=</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>    Enzyme.<span class="fu">gradient</span>(Enzyme.Reverse, loss, x, Enzyme.<span class="fu">Const</span>(p))[<span class="fl">1</span>]</span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>x0 <span class="op">=</span> Reactant.<span class="fu">to_rarray</span>(<span class="fu">zeros</span>(<span class="dt">ComplexF32</span>, <span class="fu">length</span>(p.seq_template.RF[<span class="fl">1</span>].A)))</span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>compiled_gradient <span class="op">=</span> Reactant.<span class="pp">@allowscalar</span> Reactant.<span class="fu">compile</span>(gradient, (x0, p))</span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a>waveform <span class="op">=</span> x0</span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> _ <span class="kw">in</span> <span class="fl">1</span><span class="op">:</span><span class="fl">15</span></span>
+<span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a>    waveform <span class="op">=</span> waveform <span class="op">.-</span> η <span class="op">.*</span> <span class="fu">compiled_gradient</span>(waveform, p)</span>
+<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a><span class="cf">end</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The figure below uses a spiral k-space trajectory. I initialized every RF sample to zero, and ran 14 gradient descent steps. The optimized pulse was run through <code>simulate</code> to make the figure.</p>
+<div id="fig-juliahealth-excitation" class="quarto-float quarto-figure quarto-figure-center anchored" alt="The JuliaHealth logo beside two nearly identical magnetization maps, both showing three circles with sharp winding staff symbols.">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-juliahealth-excitation-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="juliahealth-rf-excitation.png" class="img-fluid figure-img" alt="The JuliaHealth logo beside two nearly identical magnetization maps, both showing three circles with sharp winding staff symbols.">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-juliahealth-excitation-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: From left to right, the JuliaHealth logo, the target created from it, and the simulation of the optimized RF pulse.
+</figcaption>
+</figure>
+</div>
+<p>The compiled gradient loop is also used for one-dimensional slice selection in the <a href="https://github.com/JuliaHealth/KomaMRI.jl/blob/bad39e9cc6af395bec05070337ac0638cacda709/examples/3.tutorials/lit-11-ReverseModeRFOptimization.jl">RF pulse design tutorial</a>.</p>
+</section>
+</section>
+<section id="what-comes-next" class="level1">
+<h1>What comes next</h1>
+<p>Having gradients through <code>simulate</code> lets us use a simulation as part of an optimization. We talked above about RF optimization, but it also opens up physics-based MRI reconstruction, and many other ideas.</p>
+<p>Another direction I’m exploring is agentic sequence design. <a href="https://github.com/KookiesNKareem/MRISeqBench">MRISeqBench</a> uses KomaMRI to evaluate sequences that agents write and revise. I’d like to see if an agent could use gradients from <code>simulate</code> to refine the RF pulse in a sequence it proposes.</p>
+<p>Reactant compilation can be slow, and on short runs it may take more time than it saves. So far, we’ve only tested Enzyme and Reactant together, and Enzyme on its own still fails or hangs in some cases.</p>
+</section>
+<section id="acknowledgements" class="level1">
+<h1>Acknowledgements</h1>
+<p>I am incredibly grateful to Carlos Castillo-Passi for conceiving the idea and being incredibly supportive throughout this process. Without his careful maintenance of KomaMRI and his constant mentorship throughout this project I would not have been able to accomplish this work. I’d also like to thank Dr.&nbsp;Daniel Ennis for enabling me to pursue research associated with this project. Additionally, I’d like to thank Google Summer of Code and NumFOCUS for supporting these contributions to open-source. Finally, Charles McGrath and Jakub Mitura provided significant mentorship associated with the GSoC project.</p>
+
+
+</section>
+
+<div id="quarto-appendix" class="default"><section class="quarto-appendix-contents" id="quarto-citation"><h2 class="anchored quarto-appendix-heading">Citation</h2><div><div class="quarto-appendix-secondary-label">BibTeX citation:</div><div class="code-copy-outer-scaffold"><pre class="sourceCode quarto-appendix-bibtex code-with-copy"><code class="sourceCode bibtex">@online{fareed2026,
+  author = {Fareed, Kareem},
+  title = {Making {KomaMRI.jl} Differentiable and Compilable with
+    {Enzyme} and {Reactant}},
+  date = {2026-11-29},
+  langid = {en}
+}
+</code></pre><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div><div class="quarto-appendix-secondary-label">For attribution, please cite this work as:</div><div id="ref-fareed2026" class="csl-entry quarto-appendix-citeas" role="listitem">
+Fareed, Kareem. 2026. <span>“Making KomaMRI.jl Differentiable and
+Compilable with Enzyme and Reactant.”</span> November 29.
+</div></div></section></div></main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<script src="https://utteranc.es/client.js" repo="JuliaHealth/JuliaHealthBlog" issue-term="title" theme="github-dark" crossorigin="anonymous" async="">
+</script>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+      <i class="bi bi-c-circle" role="img">
+</i> 
+ Copyright 2024-25, JuliaHealth.
+  </li>  
+</ul>
+    </div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    </div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/JuliaHealth/JuliaHealthBlog">
+<p>Report Issue</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>
